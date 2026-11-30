@@ -54,3 +54,17 @@ class Decide(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class CanaryCell(unittest.TestCase):
+    """CANARY_CELL picks which cells.json entry runs `canary` (b, then the dedicated canary)."""
+
+    def test_reads_the_configured_cell(self):
+        old = promote.CANARY_CELL
+        try:
+            promote.CANARY_CELL = "canary"
+            cells = {"a": cell(commit="0123abc"), "b": cell(commit="0123abc"), "canary": cell()}
+            self.assertEqual(promote.decide(COMMIT, cells, NOW, BUILT)[0], "promote")
+            self.assertEqual(promote.decide(COMMIT, {"a": cell(), "b": cell()}, NOW, BUILT)[0], "wait")
+        finally:
+            promote.CANARY_CELL = old

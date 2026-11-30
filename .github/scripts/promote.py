@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""flyitalyadsb: promote the `canary` image to `stable` once cell B has run it
-long enough and stayed in line with cell A.
+"""flyitalyadsb: promote the `canary` image to `stable` once the canary cell
+(CANARY_CELL: cell B until 2026-11-30, then the dedicated `readsb-canary`, which
+serves no clients) has run it long enough and stayed in line with cell A.
 
 flyitalyadsb runs two cells (nesso-infra docs/FLYITALYADSB-TWO-CELLS.md,
 "Automatic release of readsb and tar1090"). argocd-image-updater deploys
-`canary` to cell B and `stable` to cell A. This script is the gate between
+`canary` to the canary cell and `stable` to cell A. This script is the gate between
 them. It runs in GitHub Actions, never in the cluster, and reads the public,
 read-only https://api.flyitalyadsb.com/api/cells.json (stats-api).
 
@@ -21,6 +22,7 @@ where it is.
 
 Env: IMAGE (where builds and `stable` live), CANARY_IMAGE (where `canary`
 lives, default IMAGE-canary: a separate repository, see docker.yaml), CELLS_URL,
+CANARY_CELL (the cells.json entry that runs `canary`, default "b"),
 COMMIT_FIELD, STARTED_FIELD, SOAK_HOURS, MIN_RATIO, MAX_DATA_AGE_S,
 BOOTSTRAP_DIGEST (optional, once: point `stable` at this digest, i.e. what
 cell A already runs), BOOTSTRAP_CANARY_DIGEST (optional, once: point `canary`
@@ -38,6 +40,10 @@ import urllib.request
 IMAGE = os.environ["IMAGE"]
 CANARY_IMAGE = os.environ.get("CANARY_IMAGE") or IMAGE + "-canary"
 CELLS_URL = os.environ.get("CELLS_URL", "https://api.flyitalyadsb.com/api/cells.json")
+# Which cells.json entry runs `canary`. "b" was cell B; since cell B serves Free and feeder keys
+# on `stable` (nesso-infra, 2026-11-30), the canary runs on the dedicated, client-less
+# `readsb-canary` (entry "canary"). The workflow sets it.
+CANARY_CELL = os.environ.get("CANARY_CELL", "b")
 COMMIT_FIELD = os.environ.get("COMMIT_FIELD", "readsb_commit")
 STARTED_FIELD = os.environ.get("STARTED_FIELD", "readsb_started")
 SOAK_HOURS = float(os.environ.get("SOAK_HOURS", "20"))
@@ -98,24 +104,24 @@ def retag(tag, dgst, image=IMAGE):
 
 def decide(canary_commit, cells, now, canary_created=None):
     """('promote' | 'wait' | 'fail', reason). Pure: tested in test_promote.py."""
-    a, b = (cells or {}).get("a"), (cells or {}).get("b")
+    a, b = (cells or {}).get("a"), (cells or {}).get(CANARY_CELL)
     if b is None:
-        return "wait", "cell B doesn't answer"
+        return "wait", f"cell {CANARY_CELL} doesn't answer"
     if a is None:
         return "wait", "cell A doesn't answer: nothing to compare with"
     running = b.get(COMMIT_FIELD)
     if not running or not canary_commit or not canary_commit.startswith(running):
-        return "wait", f"cell B runs {running}, not the canary {canary_commit[:12] if canary_commit else None} yet"
+        return "wait", f"cell {CANARY_CELL} runs {running}, not the canary {canary_commit[:12] if canary_commit else None} yet"
     started = b.get(STARTED_FIELD)
     if not isinstance(started, (int, float)):
-        return "wait", "cell B doesn't say since when it runs"
+        return "wait", f"cell {CANARY_CELL} doesn't say since when it runs"
     if canary_created is None:
         return "wait", "the canary image doesn't say when it was built"
     if started < canary_created:
-        return "wait", "cell B started before the canary was built: it still runs an older image of that commit"
+        return "wait", f"cell {CANARY_CELL} started before the canary was built: it still runs an older image of that commit"
     soaked_h = (now - started) / 3600
     if soaked_h < SOAK_HOURS:
-        return "wait", f"cell B has run the canary for {soaked_h:.1f} h of {SOAK_HOURS:g}"
+        return "wait", f"cell {CANARY_CELL} has run the canary for {soaked_h:.1f} h of {SOAK_HOURS:g}"
     problems = []
     age = b.get("data_age_s")
     if not isinstance(age, (int, float)) or age > MAX_DATA_AGE_S:
@@ -123,12 +129,12 @@ def decide(canary_commit, cells, now, canary_created=None):
     for field in ("aircraft", "messages_per_s"):
         va, vb = a.get(field), b.get(field)
         if not isinstance(va, (int, float)) or not isinstance(vb, (int, float)):
-            problems.append(f"{field} unknown (A {va}, B {vb})")
+            problems.append(f"{field} unknown (A {va}, {CANARY_CELL} {vb})")
         elif va > 0 and vb < MIN_RATIO * va:
-            problems.append(f"{field} B {vb} < {MIN_RATIO:g} × A {va}")
+            problems.append(f"{field} {CANARY_CELL} {vb} < {MIN_RATIO:g} × A {va}")
     if problems:
-        return "fail", "cell B on the canary is not in line with A: " + "; ".join(problems)
-    return "promote", f"cell B has run {canary_commit[:12]} for {soaked_h:.1f} h, in line with A"
+        return "fail", f"cell {CANARY_CELL} on the canary is not in line with A: " + "; ".join(problems)
+    return "promote", f"cell {CANARY_CELL} has run {canary_commit[:12]} for {soaked_h:.1f} h, in line with A"
 
 
 def main():
