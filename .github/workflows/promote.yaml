@@ -49,6 +49,7 @@ jobs:
       - name: Decide and promote
         env:
           IMAGE: ghcr.io/${{ github.repository }}
+          CANARY_CELL: canary
           COMMIT_FIELD: readsb_commit
           STARTED_FIELD: readsb_started
           SOAK_HOURS: "20"
