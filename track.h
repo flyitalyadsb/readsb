@@ -67,7 +67,14 @@
 #define POS_RELIABLE_TIMEOUT (60 * MINUTES)
 
 #define TRACK_STALE (15*SECONDS)
-#define TRACK_EXPIRE (60*SECONDS)
+// flyitalyadsb: TRACK_EXPIRE is the runtime --track-expire (Modes.trackExpire), set once at
+// startup and equal to TRACK_EXPIRE_DEFAULT when the option is absent, so every use computes the
+// same value as with the old constant. A use in a constant expression no longer compiles: that is
+// on purpose (it would silently keep 60 s), fix it by hand. TRACK_EXPIRE_LONG does not change.
+#define TRACK_EXPIRE_DEFAULT (60*SECONDS)
+#define TRACK_EXPIRE_MIN_S 10
+#define TRACK_EXPIRE_MAX_S 300
+#define TRACK_EXPIRE (Modes.trackExpire)
 #define TRACK_EXPIRE_LONG (180*SECONDS)
 #define TRACK_EXPIRE_JAERO (33*MINUTES)
 #define TRACK_EXPIRE_ROUGH (2 * MINUTES)

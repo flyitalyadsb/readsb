@@ -1979,6 +1979,10 @@ struct char_buffer generateReceiverJson() {
     if (Modes.tar1090_use_api) {
         p = safe_snprintf(p, end, ", \"reapi\": true");
     }
+    // flyitalyadsb: --api-exclude-dbflags, only when set (receiver.json is otherwise unchanged)
+    if (Modes.apiExcludeDbFlags) {
+        p = safe_snprintf(p, end, ", \"apiExcludeDbFlags\": %u", (unsigned) Modes.apiExcludeDbFlags);
+    }
 
     p = safe_snprintf(p, end, ", \"binCraft\": true");
 

@@ -230,6 +230,7 @@ static void configSetDefaults(void) {
     Modes.range_outline_duration = 24 * HOURS;
     //Modes.receiver_focus = 0x123456;
     //
+    Modes.trackExpire = TRACK_EXPIRE_DEFAULT; // flyitalyadsb: --track-expire
     Modes.trackExpireJaero = TRACK_EXPIRE_JAERO;
 
     Modes.fixDF = 1;
@@ -1905,6 +1906,21 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
         case OptJaeroTimeout:
             Modes.trackExpireJaero = (int64_t) (atof(arg) * MINUTES);
             break;
+        case OptTrackExpire:
+            // flyitalyadsb: whole seconds, parsed strictly: a typo stops readsb instead of
+            // silently keeping (or zeroing) the expiry.
+            {
+                char *endp = NULL;
+                errno = 0;
+                long sec = strtol(arg, &endp, 10);
+                if (errno || endp == arg || *endp != '\0' || sec < TRACK_EXPIRE_MIN_S || sec > TRACK_EXPIRE_MAX_S) {
+                    fprintf(stderr, "ERROR: --track-expire must be a whole number of seconds from %d to %d (specified: %s)\n",
+                            TRACK_EXPIRE_MIN_S, TRACK_EXPIRE_MAX_S, arg);
+                    exit(1);
+                }
+                Modes.trackExpire = (int64_t) sec * SECONDS;
+            }
+            break;
         case OptPositionPersistence:
             Modes.position_persistence = imax(0, atoi(arg));
             break;
@@ -2090,6 +2106,20 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
             break;
         case OptApiShutdownDelay:
             Modes.apiShutdownDelay = atof(arg) * SECONDS;
+            break;
+        case OptApiExcludeDbFlags:
+            // flyitalyadsb: a dbFlags bit mask (uint16_t), parsed strictly: a typo stops readsb
+            // instead of serving the aircraft it was meant to hide.
+            {
+                char *endp = NULL;
+                errno = 0;
+                long bits = strtol(arg, &endp, 10);
+                if (errno || endp == arg || *endp != '\0' || bits < 0 || bits > 65535) {
+                    fprintf(stderr, "ERROR: --api-exclude-dbflags must be a dbFlags bit mask from 0 to 65535, e.g. 12 for PIA (4) and LADD (8) (specified: %s)\n", arg);
+                    exit(1);
+                }
+                Modes.apiExcludeDbFlags = (uint32_t) bits;
+            }
             break;
         case OptNetSbsInPorts:
             sfree(Modes.net_input_sbs_ports);

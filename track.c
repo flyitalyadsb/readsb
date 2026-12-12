@@ -2415,9 +2415,11 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
     if (
             mm->airground != AG_INVALID
             // only consider changing ground state if the message has information about ground state
-            && (mm->source >= a->airground_valid.source || mm->source >= SOURCE_MODE_S_CHECKED || trackDataAge(now, &a->airground_valid) > 2 * TRACK_EXPIRE)
+            && (mm->source >= a->airground_valid.source || mm->source >= SOURCE_MODE_S_CHECKED || trackDataAge(now, &a->airground_valid) > 2 * TRACK_EXPIRE_DEFAULT)
             // don't accept lower quality data until our state is 2 minutes old
             // usually lower quality data is allowed after 15 seconds by accept_data, this doesn't make sense for ground state
+            // flyitalyadsb: a fixed 2 minutes (TRACK_EXPIRE_DEFAULT), not --track-expire: the ground
+            // state's own validity is TRACK_EXPIRE_LONG, which the option does not change
        ) {
         // If our current state is UNCERTAIN or INVALID, accept new data
         // If our current state is certain but new data is not, don't accept the new data

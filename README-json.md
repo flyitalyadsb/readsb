@@ -188,6 +188,17 @@ The keys are:
   these three filter options can be combined in any combination and will be connected by an OR
   in contrast, when combining other filters they restrict an already filtered result
 
+  ```
+  &exclude_dbflags=<bits>
+  ```
+  (flyitalyadsb) never return aircraft whose database flags have any of these bits (mil 1, interesting 2, PIA 4, LADD 8; e.g. 12 = PIA and LADD):
+  * applies to every base query and is applied before every other filter, before closest picks its aircraft and before resultCount / total are counted
+  * additive: the parameter can be repeated and the bits are ORed, so a proxy that appends `&exclude_dbflags=12` to every request can't be undone by the client; the server's `--api-exclude-dbflags=<bits>` is ORed in the same way
+  * the answer carries `X-Readsb-Exclude-Dbflags: <mask applied>` when the mask is not 0
+  * a value that is not a number from 0 to 65535 is answered with 400, as an unknown parameter is: a readsb without this parameter answers 400 to every request that carries it (fails closed)
+  * only the API is filtered: aircraft.json, the globe files, traces and history files are not
+  * with `--api-exclude-dbflags` set, receiver.json has `"apiExcludeDbFlags": <bits>`
+
   Filter by receiver uuid (only first half of UUID is used / required; requires compile option make WITH_UUIDS=yes)
   ```
   &filter_uuid=<uuid>

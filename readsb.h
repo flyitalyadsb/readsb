@@ -821,6 +821,7 @@ struct _Modes
     uint32_t filterDF; // Only show messages with certain DF types
     uint32_t filterDFbitset; // Bitset, Only show messages with these DF types
 
+    int64_t trackExpire; // flyitalyadsb: --track-expire, TRACK_EXPIRE in track.h
     int64_t trackExpireJaero;
     int64_t trackExpireMax;
 
@@ -993,6 +994,7 @@ struct _Modes
     struct distCoords (*rangeDirs)[RANGEDIRS_BUCKETS];
 
     int64_t apiShutdownDelay;
+    uint32_t apiExcludeDbFlags; // flyitalyadsb: --api-exclude-dbflags, ORed into every API request
 };
 
 extern struct _Modes Modes;
@@ -1363,6 +1365,8 @@ enum {
     OptApiShutdownDelay,
     OptTar1090UseApi,
     OptApiUpdateTime,
+    OptTrackExpire,
+    OptApiExcludeDbFlags,
     OptNetRoSize,
     OptNetRoInterval,
     OptNetRoIntervalBeastReduce,

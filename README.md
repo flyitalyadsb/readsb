@@ -473,6 +473,7 @@ General options:
   --json-reliable=<n>                                            Minimum position reliability to put it into json (default: 1, globe options will default set this to 2, disable speed filter: -1, max: 4)
   --position-persistence=<n>                                     Position persistence against outliers (default: 4), incremented by json-reliable minus 1
   --jaero-timeout=<n>                                            How long in minutes JAERO positions remain valid and on the map in tar1090 (default:33)
+  --track-expire=<seconds>                                       How long in seconds the data of an aircraft that stopped transmitting stay valid, and the aircraft stays in the json and API output (default: 60, range: 10-300)
   --db-file=<file.csv.gz>                                        Default: "none" (as of writing a compatible file is available here: https://github.com/wiedehopf/tar1090-db/tree/csv)
   --db-file-lt                                                   aircraft.json: add long type as field desc, add field ownOp for the owner, add field year
 
@@ -505,6 +506,7 @@ Network options:
   --net-json-port-include-noposition                             TCP json position output: include aircraft without position (state is sent for aircraft for every DF11 with CRC if the aircraft hasn't sent a position in the last 10 seconds and interval allowing)
   --net-api-port=<port>                                          http API listen port (in contrast to other listeners, only a single port is allowed) (update frequency controlled by write-json-every parameter) (default: 0)
   --api-shutdown-delay=<seconds>                                 Shutdown delay to server remaining API queries, new queries get a 503 response (default: 0)
+  --api-exclude-dbflags=<bits>                                   API (--net-api-port): never return aircraft whose dbFlags have any of these bits (mil 1, interesting 2, PIA 4, LADD 8; e.g. 12 = PIA and LADD), whatever the query; a request can add bits with &exclude_dbflags=<bits>, never remove them. The json files, globe files and traces are not filtered (default: 0)
   --tar1090-use-api                                              when running with globe-index, signal tar1090 use the readsb API to get data, requires webserver mapping of /tar1090/re-api to proxy_pass the requests to the --net-api-port, see nginx-readsb-api.conf in the tar1090 repository for details
   --net-beast-reduce-out-port=<ports>                            TCP BeastReduce output listen port / TCP server (default: 0)
   --net-beast-reduce-interval=<seconds>                          BeastReduce data update interval, longer means less data (default: 0.250, valid range: 0.000 - 14.999)
