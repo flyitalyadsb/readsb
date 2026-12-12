@@ -24,3 +24,23 @@ jobs:
         run: make -j"$(nproc)"
       - name: --api-update-every
         run: flyitalyadsb/test-api-update-every.sh ./readsb
+      # --track-expire and exclude_dbflags / --api-exclude-dbflags on a replayed stream with
+      # readsb's clock taken from the stream (flyitalyadsb/test-replay.py explains the method).
+      - name: replay (--track-expire, exclude_dbflags)
+        if: github.event_name != 'pull_request'
+        run: python3 flyitalyadsb/test-replay.py ./readsb
+      # On a PR, the same replay plus: without options, every output of the PR is
+      # byte-identical to its base's. Both are built from `git archive` outside the
+      # checkout, so both carry the same version string (receiver.json has it).
+      - name: replay, and outputs identical to the PR's base without options
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/base" "$RUNNER_TEMP/head"
+          git archive "$BASE_SHA" | tar -x -C "$RUNNER_TEMP/base"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/head"
+          make -C "$RUNNER_TEMP/base" -j"$(nproc)"
+          make -C "$RUNNER_TEMP/head" -j"$(nproc)"
+          python3 flyitalyadsb/test-replay.py "$RUNNER_TEMP/head/readsb" --base "$RUNNER_TEMP/base/readsb"
