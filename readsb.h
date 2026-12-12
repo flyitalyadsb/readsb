@@ -994,6 +994,7 @@ struct _Modes
     struct distCoords (*rangeDirs)[RANGEDIRS_BUCKETS];
 
     int64_t apiShutdownDelay;
+    uint32_t apiExcludeDbFlags; // flyitalyadsb: --api-exclude-dbflags, ORed into every API request
 };
 
 extern struct _Modes Modes;
@@ -1365,6 +1366,7 @@ enum {
     OptTar1090UseApi,
     OptApiUpdateTime,
     OptTrackExpire,
+    OptApiExcludeDbFlags,
     OptNetRoSize,
     OptNetRoInterval,
     OptNetRoIntervalBeastReduce,

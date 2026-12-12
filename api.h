@@ -57,6 +57,7 @@ struct apiOptions {
     int filter_interesting;
     int filter_pia;
     int filter_ladd;
+    uint32_t exclude_dbflags; // flyitalyadsb: request exclude_dbflags | --api-exclude-dbflags
     int filter_with_pos;
     int filter_callsign_exact;
     uint64_t filter_uuid;

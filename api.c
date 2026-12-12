@@ -169,6 +169,27 @@ static int filter_dbFlags(struct apiEntry *haystack, int haylen, struct apiEntry
     return count;
 }
 
+// flyitalyadsb: exclude_dbflags (request) | --api-exclude-dbflags (server). An excluded aircraft is
+// never selected: the selections that pick a winner (closest, the first match of a hex,
+// registration or callsign) skip it, and every selection is filtered right after it, before any
+// other filter and before the count (resultCount, total) is taken. With a mask of 0 nothing
+// changes: (dbFlags & 0) is never set and the filter below does not run.
+static inline int apiExcluded(const struct apiEntry *e, uint32_t exclude) {
+    return (e->bin.dbFlags & exclude) != 0;
+}
+
+static int filter_exclude_dbFlags(struct apiEntry *haystack, int haylen, struct apiEntry *matches, size_t *alloc, uint32_t exclude) {
+    int count = 0;
+    for (int i = 0; i < haylen; i++) {
+        struct apiEntry *e = &haystack[i];
+        if (!apiExcluded(e, exclude)) {
+            matches[count++] = *e;
+            *alloc += e->jsonOffset.len;
+        }
+    }
+    return count;
+}
+
 static int filterWithPos(struct apiEntry *haystack, int haylen, struct apiEntry *matches, size_t *alloc)  {
     int count = 0;
 
@@ -284,7 +305,7 @@ static int findInBox(struct apiEntry *haystack, int haylen, struct apiOptions *o
     //fprintf(stderr, "box: lat %.1f to %.1f, lon %.1f to %.1f, count: %d\n", box[0], box[1], box[2], box[3], count);
     return count;
 }
-static int findRegList(struct apiBuffer *buffer, char *regList, int regCount, struct apiEntry *matches, size_t *alloc) {
+static int findRegList(struct apiBuffer *buffer, char *regList, int regCount, struct apiEntry *matches, size_t *alloc, uint32_t exclude) {
     struct apiEntry **hashList = buffer->regHash;
     int count = 0;
     int regLen = memberSize(struct binCraft, registration);
@@ -298,7 +319,7 @@ static int findRegList(struct apiBuffer *buffer, char *regList, int regCount, st
         uint32_t hash = regHash(reg, buffer);
         struct apiEntry *e = hashList[hash];
         while (e) {
-            if (strncmp(e->bin.registration, reg, regLen) == 0) {
+            if (strncmp(e->bin.registration, reg, regLen) == 0 && !apiExcluded(e, exclude)) {
                 matches[count++] = *e;
                 *alloc += e->jsonOffset.len;
                 break;
@@ -308,7 +329,7 @@ static int findRegList(struct apiBuffer *buffer, char *regList, int regCount, st
     }
     return count;
 }
-static int findCallsignList(struct apiBuffer *buffer, char *callsignList, int callsignCount, struct apiEntry *matches, size_t *alloc) {
+static int findCallsignList(struct apiBuffer *buffer, char *callsignList, int callsignCount, struct apiEntry *matches, size_t *alloc, uint32_t exclude) {
     struct apiEntry **hashList = buffer->callsignHash;
     int count = 0;
     int callLen = memberSize(struct binCraft, callsign);
@@ -326,7 +347,7 @@ static int findCallsignList(struct apiBuffer *buffer, char *callsignList, int ca
         struct apiEntry *e = hashList[hash];
         while (e) {
             //fprintf(stderr, "callsign: %8s\n", e->bin.callsign);
-            if (strncmp(e->bin.callsign, callsign, callLen) == 0) {
+            if (strncmp(e->bin.callsign, callsign, callLen) == 0 && !apiExcluded(e, exclude)) {
                 matches[count++] = *e;
                 *alloc += e->jsonOffset.len;
                 break;
@@ -336,7 +357,7 @@ static int findCallsignList(struct apiBuffer *buffer, char *callsignList, int ca
     }
     return count;
 }
-static int findHexList(struct apiBuffer *buffer, uint32_t *hexList, int hexCount, struct apiEntry *matches, size_t *alloc) {
+static int findHexList(struct apiBuffer *buffer, uint32_t *hexList, int hexCount, struct apiEntry *matches, size_t *alloc, uint32_t exclude) {
     struct apiEntry **hashList = buffer->hexHash;
     int count = 0;
     for (int k = 0; k < hexCount; k++) {
@@ -345,7 +366,7 @@ static int findHexList(struct apiBuffer *buffer, uint32_t *hexList, int hexCount
         //fprintf(stderr, "----> %06x -> %06u\n", addr, hash);
         struct apiEntry *e = hashList[hash];
         while (e) {
-            if (e->bin.hex == addr) {
+            if (e->bin.hex == addr && !apiExcluded(e, exclude)) {
                 matches[count++] = *e;
                 *alloc += e->jsonOffset.len;
                 break;
@@ -425,7 +446,7 @@ static int findInCircle(struct apiEntry *haystack, int haylen, struct apiOptions
         for (int k = 0; k < 2; k++) {
             for (int j = r[k].from; j < r[k].to; j++) {
                 struct apiEntry *e = &haystack[j];
-                if (inLatRange(e, lat1, lat2, options)) {
+                if (inLatRange(e, lat1, lat2, options) && !apiExcluded(e, options->exclude_dbflags)) {
                     double dist = greatcircle(lat, lon, e->bin.lat / 1E6, e->bin.lon / 1E6, 0);
                     if (dist < radius && dist < minDistance) {
                         // first match is overwritten repeatedly
@@ -539,7 +560,7 @@ static struct char_buffer apiReqBuffer(struct apiThread *thread, struct apiOptio
 
         if (options->is_hexList) {
             // optionally add matches for &find_hex
-            count += findHexList(buffer, options->hexList, options->hexCount, matches + count, &alloc);
+            count += findHexList(buffer, options->hexList, options->hexCount, matches + count, &alloc, options->exclude_dbflags);
         }
     } else if (options->is_circle) {
         doFree = 1; matches = apiAlloc(haylen); if (!matches) { return cb; };
@@ -550,15 +571,15 @@ static struct char_buffer apiReqBuffer(struct apiThread *thread, struct apiOptio
     } else if (options->is_hexList) {
         doFree = 1; matches = apiAlloc(options->hexCount); if (!matches) { return cb; };
 
-        count = findHexList(buffer, options->hexList, options->hexCount, matches, &alloc);
+        count = findHexList(buffer, options->hexList, options->hexCount, matches, &alloc, options->exclude_dbflags);
     } else if (options->is_regList) {
         doFree = 1; matches = apiAlloc(options->regCount); if (!matches) { return cb; };
 
-        count = findRegList(buffer, options->regList, options->regCount, matches, &alloc);
+        count = findRegList(buffer, options->regList, options->regCount, matches, &alloc, options->exclude_dbflags);
     } else if (options->is_callsignList) {
         doFree = 1; matches = apiAlloc(options->callsignCount); if (!matches) { return cb; };
 
-        count = findCallsignList(buffer, options->callsignList, options->callsignCount, matches, &alloc);
+        count = findCallsignList(buffer, options->callsignList, options->callsignCount, matches, &alloc, options->exclude_dbflags);
     } else if (options->is_typeList) {
         doFree = 1; matches = apiAlloc(haylen); if (!matches) { return cb; };
 
@@ -590,6 +611,16 @@ static struct char_buffer apiReqBuffer(struct apiThread *thread, struct apiOptio
             doFree = 0;
             matches = NULL;
         }
+    }
+
+    // flyitalyadsb: exclude_dbflags, before every other filter and before the count
+    if (options->exclude_dbflags) {
+        struct apiEntry *filtered = apiAlloc(count); if (!filtered) { return cb; }
+
+        size_t alloc = alloc_base;
+        count = filter_exclude_dbFlags(matches, count, filtered, &alloc, options->exclude_dbflags);
+
+        if (doFree) { sfree(matches); }; doFree = 1; matches = filtered;
     }
 
     // filter all_with_pos as pos_range unreliable due do gpsOkBefore f***ery
@@ -1277,6 +1308,8 @@ static struct char_buffer parseFetch(struct apiCon *con, struct char_buffer *req
     // set some option defaults:
     options->above_alt_baro = INT32_MIN;
     options->below_alt_baro = INT32_MAX;
+    // flyitalyadsb: the server's mask; exclude_dbflags below can only add bits to it
+    options->exclude_dbflags = Modes.apiExcludeDbFlags;
 
     options->request_received = microtime();
 
@@ -1476,6 +1509,18 @@ static struct char_buffer parseFetch(struct apiCon *con, struct char_buffer *req
                 sprint_uuid1(options->filter_uuid, uuid);
                 fprintf(stderr, "requested uuid filter with value %s parsed to %lx %s\n", value, options->filter_uuid, uuid);
                 */
+            } else if (byteMatchStrict(option, "exclude_dbflags")) {
+                // flyitalyadsb: additive. Bits are ORed: repeating the parameter, in any order,
+                // or the server's --api-exclude-dbflags can only add bits, never remove them.
+                // A value that is not a number from 0 to 65535 is a 400, as an unknown
+                // parameter is (and is on a readsb without this parameter).
+                char *endp = NULL;
+                errno = 0;
+                long bits = strtol(value, &endp, 10);
+                if (errno || endp == value || *endp != '\0' || bits < 0 || bits > 65535) {
+                    return invalid;
+                }
+                options->exclude_dbflags |= (uint32_t) bits;
             } else if (byteMatchStrict(option, "above_alt_baro")) {
                 options->filter_alt_baro = 1;
                 options->above_alt_baro = strtol(value, NULL, 10);
@@ -1820,6 +1865,13 @@ static void apiReadRequest(struct apiCon *con, struct apiThread *thread) {
 
     int content_len = reply.len - API_REQ_PADSTART;
 
+    // flyitalyadsb: the dbFlags mask this answer was filtered with (request | server), so a
+    // client can check that the filter it asked for was applied. No header without a mask.
+    char excludeHeader[64] = "";
+    if (options->exclude_dbflags) {
+        snprintf(excludeHeader, sizeof(excludeHeader), "X-Readsb-Exclude-Dbflags: %u\r\n", (unsigned) options->exclude_dbflags);
+    }
+
     p = safe_snprintf(p, end,
             "HTTP/1.1 200 OK\r\n"
             "Server: readsb/wiedehopf\r\n"
@@ -1828,11 +1880,13 @@ static void apiReadRequest(struct apiCon *con, struct apiThread *thread) {
             "Connection: %s\r\n"
             "Cache-Control: no-store\r\n"
             "%s"
+            "%s"
             "Content-Length: %d\r\n\r\n",
             con->include_version ? "readsb_version: "MODES_READSB_VERSION"\r\n" : "",
             con->content_type,
             con->keepalive ? "keep-alive" : "close",
             options->zstd_encode ? "Content-Encoding: zstd\r\n" : "",
+            excludeHeader,
             content_len);
 
     int hlen = p - header;

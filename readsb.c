@@ -2107,6 +2107,20 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
         case OptApiShutdownDelay:
             Modes.apiShutdownDelay = atof(arg) * SECONDS;
             break;
+        case OptApiExcludeDbFlags:
+            // flyitalyadsb: a dbFlags bit mask (uint16_t), parsed strictly: a typo stops readsb
+            // instead of serving the aircraft it was meant to hide.
+            {
+                char *endp = NULL;
+                errno = 0;
+                long bits = strtol(arg, &endp, 10);
+                if (errno || endp == arg || *endp != '\0' || bits < 0 || bits > 65535) {
+                    fprintf(stderr, "ERROR: --api-exclude-dbflags must be a dbFlags bit mask from 0 to 65535, e.g. 12 for PIA (4) and LADD (8) (specified: %s)\n", arg);
+                    exit(1);
+                }
+                Modes.apiExcludeDbFlags = (uint32_t) bits;
+            }
+            break;
         case OptNetSbsInPorts:
             sfree(Modes.net_input_sbs_ports);
             Modes.net_input_sbs_ports = strdup(arg);
