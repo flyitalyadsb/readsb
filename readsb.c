@@ -230,6 +230,7 @@ static void configSetDefaults(void) {
     Modes.range_outline_duration = 24 * HOURS;
     //Modes.receiver_focus = 0x123456;
     //
+    Modes.trackExpire = TRACK_EXPIRE_DEFAULT; // flyitalyadsb: --track-expire
     Modes.trackExpireJaero = TRACK_EXPIRE_JAERO;
 
     Modes.fixDF = 1;
@@ -1904,6 +1905,21 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
 
         case OptJaeroTimeout:
             Modes.trackExpireJaero = (int64_t) (atof(arg) * MINUTES);
+            break;
+        case OptTrackExpire:
+            // flyitalyadsb: whole seconds, parsed strictly: a typo stops readsb instead of
+            // silently keeping (or zeroing) the expiry.
+            {
+                char *endp = NULL;
+                errno = 0;
+                long sec = strtol(arg, &endp, 10);
+                if (errno || endp == arg || *endp != '\0' || sec < TRACK_EXPIRE_MIN_S || sec > TRACK_EXPIRE_MAX_S) {
+                    fprintf(stderr, "ERROR: --track-expire must be a whole number of seconds from %d to %d (specified: %s)\n",
+                            TRACK_EXPIRE_MIN_S, TRACK_EXPIRE_MAX_S, arg);
+                    exit(1);
+                }
+                Modes.trackExpire = (int64_t) sec * SECONDS;
+            }
             break;
         case OptPositionPersistence:
             Modes.position_persistence = imax(0, atoi(arg));

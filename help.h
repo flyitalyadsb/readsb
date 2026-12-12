@@ -125,6 +125,7 @@ static struct argp_option optionsReadsb[] = {
     {"json-separate-alt-ground", OptJsonSeparateGround, "<n>", 0, "setting 1: json output: alt_baro always a number. extra ground flag (true or false); setting 0 (default): alt_baro changes to the string ground when aircraft are on the ground", 1},
     {"position-persistence", OptPositionPersistence,"<n>", 0, "Position persistence against outliers (default: 4), incremented by json-reliable minus 1", 1},
     {"jaero-timeout", OptJaeroTimeout,"<n>", 0, "How long in minutes JAERO positions remain valid and on the map in tar1090 (default:33)", 1},
+    {"track-expire", OptTrackExpire, "<seconds>", 0, "How long in seconds the data of an aircraft that stopped transmitting stay valid, and the aircraft stays in the json and API output (default: 60, range: 10-300)", 1},
     {"db-file", OptDbFile, "<file.csv.gz>", 0, "Default: \"none\" (as of writing a compatible file is available here: https://github.com/wiedehopf/tar1090-db/tree/csv)", 1},
     {"db-file-lt", OptDbFileLongtype, 0, 0, "aircraft.json: add long type as field desc, add field ownOp for the owner, add field year", 1},
     {0,0,0,0, "Network options:", 2},

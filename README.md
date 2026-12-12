@@ -473,6 +473,7 @@ General options:
   --json-reliable=<n>                                            Minimum position reliability to put it into json (default: 1, globe options will default set this to 2, disable speed filter: -1, max: 4)
   --position-persistence=<n>                                     Position persistence against outliers (default: 4), incremented by json-reliable minus 1
   --jaero-timeout=<n>                                            How long in minutes JAERO positions remain valid and on the map in tar1090 (default:33)
+  --track-expire=<seconds>                                       How long in seconds the data of an aircraft that stopped transmitting stay valid, and the aircraft stays in the json and API output (default: 60, range: 10-300)
   --db-file=<file.csv.gz>                                        Default: "none" (as of writing a compatible file is available here: https://github.com/wiedehopf/tar1090-db/tree/csv)
   --db-file-lt                                                   aircraft.json: add long type as field desc, add field ownOp for the owner, add field year
 
