@@ -2340,6 +2340,17 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
     if (0 && mm->wind_valid) {
         fprintf(stderr, "mm->wind_valid %06x ws %3.0f wd %3.0f\n", a->addr, mm->wind_speed, mm->wind_direction);
     }
+
+    // flyitalyadsb: no ground speed or track from an SBS input while the aircraft is on the
+    // ground, by the line's own ground flag or by the ground state we hold (the one the json
+    // output shows). On the ground ADS-B surface messages are sparse and carry no track when
+    // stationary, so 15 s after them accept_data takes an SBS input's values, which there are
+    // often stale airborne ones (approach speed, runway course) in whole degrees. Position,
+    // altitude, callsign and the ground state itself are still taken from SBS as before.
+    int sbsOnGround = (mm->source == SOURCE_SBS
+            && (mm->airground == AG_GROUND
+                || (trackDataValid(&a->airground_valid) && a->airground == AG_GROUND)));
+
     if (mm->heading_valid) {
         heading_type_t htype = mm->heading_type;
         if (htype == HEADING_MAGNETIC_OR_TRUE) {
@@ -2348,7 +2359,7 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
             htype = a->adsb_tah;
         }
 
-        if (htype == HEADING_GROUND_TRACK && accept_data(&a->track_valid, mm->source, mm, a, REDUCE_OFTEN)) {
+        if (htype == HEADING_GROUND_TRACK && !sbsOnGround && accept_data(&a->track_valid, mm->source, mm, a, REDUCE_OFTEN)) {
             a->track = mm->heading;
             calc_wind(a, mm, now);
         } else if (htype == HEADING_MAGNETIC) {
@@ -2358,12 +2369,16 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
                 int err = updateDeclination(a, now);
 
                 // don't accept more than 45 degree crab when deriving the true heading
-                if (
-                        (!trackDataValid(&a->track_valid) || fabs(norm_diff(mm->heading + a->magneticDeclination - a->track, 180)) < 45)
-                        && !err && accept_data(&a->true_heading_valid, SOURCE_INDIRECT, mm, a, REDUCE_OFTEN)
-                   ) {
+                int crabOk = (!trackDataValid(&a->track_valid) || fabs(norm_diff(mm->heading + a->magneticDeclination - a->track, 180)) < 45);
+                if (crabOk && !err && accept_data(&a->true_heading_valid, SOURCE_INDIRECT, mm, a, REDUCE_OFTEN)) {
                     a->true_heading = norm_angle(mm->heading + a->magneticDeclination, 180);
                     calc_wind(a, mm, now);
+                } else if (!crabOk && a->true_heading_valid.source == SOURCE_INDIRECT) {
+                    // flyitalyadsb: no true heading is derived from the magnetic heading just
+                    // accepted (more than 45 degrees off the track), and the one we hold comes
+                    // from an older magnetic heading: drop it rather than serve it next to the new
+                    // mag_heading for up to TRACK_EXPIRE. A true heading sent as such is kept.
+                    a->true_heading_valid.source = SOURCE_INVALID;
                 }
             }
         } else if (htype == HEADING_TRUE && accept_data(&a->true_heading_valid, mm->source, mm, a, REDUCE_OFTEN)) {
@@ -2382,7 +2397,7 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
 
     if (mm->gs_valid) {
         mm->gs.selected = (*message_version == 2 ? mm->gs.v2 : mm->gs.v0);
-        if (accept_data(&a->gs_valid, mm->source, mm, a, REDUCE_OFTEN)) {
+        if (!sbsOnGround && accept_data(&a->gs_valid, mm->source, mm, a, REDUCE_OFTEN)) {
             a->gs = mm->gs.selected;
         }
     }
@@ -3879,7 +3894,12 @@ void updateValidities(struct aircraft *a, int64_t now) {
         set_globe_index(a, -5);
     }
 
-    if (a->category != 0 && now > a->category_updated + Modes.trackExpireMax)
+    // flyitalyadsb: the emitter category belongs to the airframe, and an ICAO address is the
+    // airframe's: keep it for as long as the aircraft is kept, also when identification
+    // messages stop for a while (a ground vehicle may send them rarely while its positions and
+    // a callsign from SBS keep it on the map). A non-ICAO address (anonymous, TIS-B / ADS-R track
+    // number) can be reused by another target: that one still expires as before.
+    if (a->category != 0 && (a->addr & MODES_NON_ICAO_ADDRESS) && now > a->category_updated + Modes.trackExpireMax)
         a->category = 0;
 
     // reset position reliability when no position was received for 60 minutes
