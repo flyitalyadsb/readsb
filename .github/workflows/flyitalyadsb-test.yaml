@@ -24,6 +24,10 @@ jobs:
         run: make -j"$(nproc)"
       - name: --api-update-every
         run: flyitalyadsb/test-api-update-every.sh ./readsb
+      # SBS speed/track on the ground, the true heading after a refused derivation and the
+      # category of a tracked aircraft, on a replayed Beast stream plus an SBS input.
+      - name: replay (stale fields)
+        run: python3 flyitalyadsb/test-stale-fields.py ./readsb
       # --track-expire and exclude_dbflags / --api-exclude-dbflags on a replayed stream with
       # readsb's clock taken from the stream (flyitalyadsb/test-replay.py explains the method).
       - name: replay (--track-expire, exclude_dbflags)
