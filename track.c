@@ -2369,12 +2369,16 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
                 int err = updateDeclination(a, now);
 
                 // don't accept more than 45 degree crab when deriving the true heading
-                if (
-                        (!trackDataValid(&a->track_valid) || fabs(norm_diff(mm->heading + a->magneticDeclination - a->track, 180)) < 45)
-                        && !err && accept_data(&a->true_heading_valid, SOURCE_INDIRECT, mm, a, REDUCE_OFTEN)
-                   ) {
+                int crabOk = (!trackDataValid(&a->track_valid) || fabs(norm_diff(mm->heading + a->magneticDeclination - a->track, 180)) < 45);
+                if (crabOk && !err && accept_data(&a->true_heading_valid, SOURCE_INDIRECT, mm, a, REDUCE_OFTEN)) {
                     a->true_heading = norm_angle(mm->heading + a->magneticDeclination, 180);
                     calc_wind(a, mm, now);
+                } else if (!crabOk && a->true_heading_valid.source == SOURCE_INDIRECT) {
+                    // flyitalyadsb: no true heading is derived from the magnetic heading just
+                    // accepted (more than 45 degrees off the track), and the one we hold comes
+                    // from an older magnetic heading: drop it rather than serve it next to the new
+                    // mag_heading for up to TRACK_EXPIRE. A true heading sent as such is kept.
+                    a->true_heading_valid.source = SOURCE_INVALID;
                 }
             }
         } else if (htype == HEADING_TRUE && accept_data(&a->true_heading_valid, mm->source, mm, a, REDUCE_OFTEN)) {
