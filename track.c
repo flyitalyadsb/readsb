@@ -3894,7 +3894,12 @@ void updateValidities(struct aircraft *a, int64_t now) {
         set_globe_index(a, -5);
     }
 
-    if (a->category != 0 && now > a->category_updated + Modes.trackExpireMax)
+    // flyitalyadsb: the emitter category belongs to the airframe, and an ICAO address is the
+    // airframe's: keep it for as long as the aircraft is kept, also when identification
+    // messages stop for a while (a ground vehicle may send them rarely while its positions and
+    // a callsign from SBS keep it on the map). A non-ICAO address (anonymous, TIS-B / ADS-R track
+    // number) can be reused by another target: that one still expires as before.
+    if (a->category != 0 && (a->addr & MODES_NON_ICAO_ADDRESS) && now > a->category_updated + Modes.trackExpireMax)
         a->category = 0;
 
     // reset position reliability when no position was received for 60 minutes
