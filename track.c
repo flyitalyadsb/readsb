@@ -2340,6 +2340,17 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
     if (0 && mm->wind_valid) {
         fprintf(stderr, "mm->wind_valid %06x ws %3.0f wd %3.0f\n", a->addr, mm->wind_speed, mm->wind_direction);
     }
+
+    // flyitalyadsb: no ground speed or track from an SBS input while the aircraft is on the
+    // ground, by the line's own ground flag or by the ground state we hold (the one the json
+    // output shows). On the ground ADS-B surface messages are sparse and carry no track when
+    // stationary, so 15 s after them accept_data takes an SBS input's values, which there are
+    // often stale airborne ones (approach speed, runway course) in whole degrees. Position,
+    // altitude, callsign and the ground state itself are still taken from SBS as before.
+    int sbsOnGround = (mm->source == SOURCE_SBS
+            && (mm->airground == AG_GROUND
+                || (trackDataValid(&a->airground_valid) && a->airground == AG_GROUND)));
+
     if (mm->heading_valid) {
         heading_type_t htype = mm->heading_type;
         if (htype == HEADING_MAGNETIC_OR_TRUE) {
@@ -2348,7 +2359,7 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
             htype = a->adsb_tah;
         }
 
-        if (htype == HEADING_GROUND_TRACK && accept_data(&a->track_valid, mm->source, mm, a, REDUCE_OFTEN)) {
+        if (htype == HEADING_GROUND_TRACK && !sbsOnGround && accept_data(&a->track_valid, mm->source, mm, a, REDUCE_OFTEN)) {
             a->track = mm->heading;
             calc_wind(a, mm, now);
         } else if (htype == HEADING_MAGNETIC) {
@@ -2382,7 +2393,7 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
 
     if (mm->gs_valid) {
         mm->gs.selected = (*message_version == 2 ? mm->gs.v2 : mm->gs.v0);
-        if (accept_data(&a->gs_valid, mm->source, mm, a, REDUCE_OFTEN)) {
+        if (!sbsOnGround && accept_data(&a->gs_valid, mm->source, mm, a, REDUCE_OFTEN)) {
             a->gs = mm->gs.selected;
         }
     }
