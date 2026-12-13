@@ -28,8 +28,9 @@ and ~65 s at 85, 95 and 105.
 
 Checks:
   --base: every default output of the base binary is byte-identical to this one's
-          (ptime, the request's own processing time, removed), and the base answers
-          400 to exclude_dbflags (a readsb without it fails closed);
+          (ptime, the request's own processing time, removed), and a base without
+          exclude_dbflags answers 400 to it (a readsb without it fails closed), a base
+          with it answers every such request byte for byte as this one;
   --track-expire=50: a00002 and a00006 present at 95 s (silent 55 s) with the
           default, absent with 50; every other byte equal at every checkpoint;
   exclude_dbflags=12: every query equals the default answer minus the flagged
@@ -420,13 +421,25 @@ def main():
             n = compare_default(base, default, "base vs default")
             print("base vs this binary without options: %d outputs compared at %d checkpoints, %s"
                   % (n, len(CHECKPOINTS), "all identical" if len(FAILS) == before else "DIFFERENCES"))
+            # a base without exclude_dbflags (before it was added) answers 400 to every request
+            # carrying it; a base that has it (every PR since) answers them as this binary does
+            base_has_x = base[CHECKPOINTS[0]]["all+x12"][0] == 200
             seen = set()
             for cp in CHECKPOINTS:
-                for name, (st, _, _) in base[cp].items():
+                for name, (st, hd, body) in base[cp].items():
                     if "+x" in name or name.startswith("bad["):
                         seen.add(st)
-                        check(st == 400, "base %ss %s: answered %s, expected 400" % (cp, name, st))
-            print("base readsb answers every request carrying exclude_dbflags with: %s" % sorted(seen))
+                        if base_has_x:
+                            sd, hdd, bdd = default[cp][name]
+                            check(st == sd and hd == hdd and norm(body) == norm(bdd),
+                                  "base vs default %ss %s differs" % (cp, name))
+                        else:
+                            check(st == 400, "base %ss %s: answered %s, expected 400" % (cp, name, st))
+            if base_has_x:
+                print("base readsb has exclude_dbflags: every request carrying it answered as by this binary;"
+                      " statuses %s" % sorted(seen))
+            else:
+                print("base readsb answers every request carrying exclude_dbflags with: %s" % sorted(seen))
 
         # 2. --track-expire=50
         before = len(FAILS)
