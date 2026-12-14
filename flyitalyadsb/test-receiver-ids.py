@@ -18,6 +18,13 @@ Checks:
           same length and the same bytes except the receiver id, which is 0; every trace point's
           receiver id is null (same array length); &filter_uuid is a 400; receiver.json is the
           default one plus "hideReceiverIds": true.
+  --write-globe-history (history_run): readsb, fed 20 s of the stream on the wall clock, saves its
+          state when it stops; started again on that state with --leg-focus=<an aircraft with a
+          position>, it writes that aircraft's --write-globe-history trace for today. With --hide-receiver-ids alone every point of it
+          has a null receiver id; with --globe-history-receiver-ids too, every point has the id of
+          the receiver that sent it, while every JSON answer still has no receiver key, the json
+          traces have null ids and &filter_uuid is a 400. Between 23:40 and 00:56 UTC readsb's day
+          boundary falls inside the stream and the trace is not written: the check is skipped.
 Stdlib only.
 """
 import argparse
@@ -27,9 +34,12 @@ import importlib.util
 import json
 import os
 import shutil
+import socket
 import struct
+import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location("replay", os.path.join(HERE, "test-replay.py"))
@@ -113,6 +123,87 @@ def traces(d):
     return out
 
 
+def _start(args, d):
+    log = open(os.path.join(d, "log"), "wb")
+    return subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT), log
+
+
+def _stop(proc, log):
+    proc.terminate()  # readsb saves its state on the way out
+    try:
+        proc.wait(20)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+    log.close()
+
+
+def history_run(binary, work, name, flags, frames, db, seconds=20):
+    """readsb with --write-globe-history and flags, fed the first `seconds` of the stream on the wall
+    clock (no synthetic clock: readsb resets a saved position that lies in its future), then started
+    again on the state it saved, with --leg-focus=<an aircraft that had a position>: loading the state
+    forces that aircraft's --write-globe-history trace for today.
+    Returns (hex, {query: (status, body)} of the first run, points of that trace or None)."""
+    gh, d1, d2 = (os.path.join(work, name + s) for s in ("-gh", "", "-reload"))
+    for d in (gh, d1, d2):
+        os.makedirs(d)
+    base = [binary, "--net-only", "--quiet", "--net-ri-port=0", "--net-ro-port=0", "--net-sbs-port=0",
+            "--net-bo-port=0", "--write-json-every=1", "--db-file=" + db] + EXTRA + ["--write-globe-history=" + gh] + flags
+    port, sock = R.free_port(), os.path.join(d1, "api.sock")
+    proc, log = _start(base + ["--net-bi-port=%d" % port, "--write-json=" + d1, "--net-api-port=unix:" + sock], d1)
+    try:
+        deadline = time.time() + 20
+        while not (os.path.exists(sock) and b"Database update done" in open(os.path.join(d1, "log"), "rb").read()):
+            if proc.poll() is not None or time.time() > deadline:
+                raise SystemExit("FAIL %s: readsb didn't start: %s" % (name, open(os.path.join(d1, "log")).read()))
+            time.sleep(0.1)
+        feed = socket.create_connection(("127.0.0.1", port))
+        t0, began = frames[0][0], time.time()
+        for ms, frame in frames:
+            if ms - t0 > seconds * 1000:
+                break
+            wait = (ms - t0) / 1000.0 - (time.time() - began)
+            if wait > 0:
+                time.sleep(wait)
+            feed.sendall(frame)
+        time.sleep(2.5)
+        answers = {q: R.http(sock, v)[0::2] for q, v in
+                   (("all", "?all"), ("jv2", "?all&jv2"), ("filter_uuid", "?all&filter_uuid=11112222-3333-4444"))}
+        feed.close()
+    finally:
+        _stop(proc, log)
+    with_pos = [a["hex"] for a in R.aircraft_list(answers["all"][1]) if "lat" in a]
+    if not with_pos:
+        return None, answers, None
+    hexid = with_pos[0]
+    proc, log = _start(base + ["--net-bi-port=0", "--write-json=" + d2, "--leg-focus=" + hexid], d2)
+    try:
+        pattern = os.path.join(gh, "[0-9]*", "*", "*", "traces", "*", "trace_full_%s.json" % hexid)
+        deadline = time.time() + 40
+        while time.time() < deadline and not glob.glob(pattern) and proc.poll() is None:
+            time.sleep(0.5)
+        time.sleep(1)
+        found = glob.glob(pattern)
+    finally:
+        _stop(proc, log)
+    if not found:
+        return hexid, answers, None
+    with open(found[0], "rb") as f:
+        raw = f.read()
+    return hexid, answers, json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw).get("trace") or []
+
+
+def rid_of(hexid):
+    """The trace's receiver id (the top 32 bits, 8 hex digits) of with_receivers()' receiver for hexid."""
+    return "%08x" % ((RECEIVER_1 if int(hexid, 16) <= 0xA00004 else RECEIVER_2) >> 32)
+
+
+def near_midnight():
+    """readsb's day for --write-globe-history starts 55 min after 00:00 UTC; the stream starts 15 min ahead."""
+    t = time.gmtime()
+    minutes = t.tm_hour * 60 + t.tm_min
+    return minutes >= 23 * 60 + 40 or minutes <= 56
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("binary")
@@ -192,6 +283,36 @@ def main():
                         "%s: default point %s vs hidden %s" % (name, pd[0], ph[0]))
         print("--hide-receiver-ids: %d checkpoints, binCraft receiver id at record offsets %s, %d trace files; %s"
               % (len(R.CHECKPOINTS), sorted(offsets), len(th), "as expected" if len(R.FAILS) == before else "DIFFERENCES"))
+
+        # 4. --write-globe-history: null with --hide-receiver-ids alone, the id with --globe-history-receiver-ids
+        if near_midnight():
+            print("note: within 23:40-00:56 UTC, the --write-globe-history check is skipped")
+        else:
+            before = len(R.FAILS)
+            hex1, _, alone = history_run(binary, work, "history-hidden", ["--hide-receiver-ids"], frames, db)
+            hex2, answers, kept = history_run(binary, work, "history-kept",
+                                              ["--hide-receiver-ids", "--globe-history-receiver-ids"], frames, db)
+            R.check(alone, "history, --hide-receiver-ids: no --write-globe-history trace (of %s)" % hex1)
+            R.check(kept, "history, --globe-history-receiver-ids: no --write-globe-history trace (of %s)" % hex2)
+            R.check(all(len(p) == 15 and p[14] is None for p in alone or ()),
+                    "history, --hide-receiver-ids: a point with a receiver id: %s"
+                    % sorted({str(p[14:]) for p in alone or ()}))
+            rid = rid_of(hex2) if hex2 else None
+            R.check(all(len(p) == 15 and p[14] == rid for p in kept or ()),
+                    "history, --globe-history-receiver-ids: points without %s: %s"
+                    % (rid, sorted({str(p[14:]) for p in kept or ()})))
+            # ... and what readsb serves is as with --hide-receiver-ids alone
+            R.check(answers["filter_uuid"][0] == 400, "history-kept filter_uuid answered %s" % answers["filter_uuid"][0])
+            for q in ("all", "jv2"):
+                status, body = answers[q]
+                found = keys(json.loads(R.norm(body))) & set(HIDDEN) if status == 200 else {"status %d" % status}
+                R.check(not found, "history-kept %s: %s" % (q, sorted(found)))
+            for name, points in traces(os.path.join(work, "history-kept")).items():
+                R.check(all(p[-1] is None for p in points), "history-kept json trace %s has a receiver id" % name)
+            print("--write-globe-history: %d points of %s, all null, with --hide-receiver-ids; %d points of %s, all %s, "
+                  "with --globe-history-receiver-ids too; %s"
+                  % (len(alone or ()), hex1, len(kept or ()), hex2, rid,
+                     "as expected" if len(R.FAILS) == before else "DIFFERENCES"))
     finally:
         if args.keep:
             shutil.copytree(work, args.keep, dirs_exist_ok=True)

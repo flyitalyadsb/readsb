@@ -2126,6 +2126,11 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
             // never in what the API, the json files, the globe tiles or the traces give out.
             Modes.hideReceiverIds = 1;
             break;
+        case OptGlobeHistoryReceiverIds:
+            // flyitalyadsb: with --hide-receiver-ids, the --write-globe-history traces (WPERM) keep
+            // the receiver id of each point for internal jobs; served traces stay without it.
+            Modes.globeHistoryReceiverIds = 1;
+            break;
         case OptNetSbsInPorts:
             sfree(Modes.net_input_sbs_ports);
             Modes.net_input_sbs_ports = strdup(arg);
