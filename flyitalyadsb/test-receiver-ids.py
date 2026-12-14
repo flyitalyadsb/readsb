@@ -43,12 +43,15 @@ EXTRA = ["--net-receiver-id", "--write-json-globe-index"]
 
 
 def with_receivers(frames):
-    """Every frame prefixed by its receiver id: 0x1a 0xe3 + 8 bytes, big endian, 0x1a doubled."""
+    """Every frame prefixed by its receiver id: 0x1a 0xe3 + 8 bytes, big endian, 0x1a doubled.
+    readsb's Beast parser reads a 0xe3 only as the first thing of a message, never right after a
+    synthetic clock tick (0x1a 0xe8, which record() puts before each new time): so an empty command
+    (0x1a 'W', no reply, nothing counted) goes between the two."""
     out = []
     for ms, frame in frames:
         icao = int.from_bytes(frame.replace(b"\x1a\x1a", b"\x1a")[10:13], "big")
         rid = RECEIVER_1 if icao <= 0xA00004 else RECEIVER_2
-        out.append((ms, b"\x1a\xe3" + rid.to_bytes(8, "big").replace(b"\x1a", b"\x1a\x1a") + frame))
+        out.append((ms, b"\x1aW" + b"\x1a\xe3" + rid.to_bytes(8, "big").replace(b"\x1a", b"\x1a\x1a") + frame))
     return out
 
 
