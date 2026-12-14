@@ -15,7 +15,10 @@ Promote only if all of these hold:
     the new image from the old one);
   - B has run it without a restart for SOAK_HOURS;
   - B's data is fresh, and its aircraft and messages/s are at least MIN_RATIO
-    of A's (A must answer: with A down there is nothing to compare with).
+    of A's (A must answer: with A down there is nothing to compare with);
+  - B's readsb drops LADD and PIA aircraft with exclude_dbflags=12 (cells.json
+    exclude_dbflags_ok): a deployment that must not show LADD/PIA aircraft
+    appends that parameter to every request. False fails, unknown waits.
 "Not yet" (not deployed, still soaking, A down) ends quietly. "B is unwell
 on the new version" fails the job, so GitHub reports it, and stable stays
 where it is.
@@ -122,7 +125,15 @@ def decide(canary_commit, cells, now, canary_created=None):
     soaked_h = (now - started) / 3600
     if soaked_h < SOAK_HOURS:
         return "wait", f"cell {CANARY_CELL} has run the canary for {soaked_h:.1f} h of {SOAK_HOURS:g}"
+    # A deployment that must not show LADD/PIA aircraft appends exclude_dbflags=12 to every request:
+    # a canary whose API does not drop them with it is never promoted. The canary cell's stats ask
+    # its readsb (filter_ladd/filter_pia with and without the parameter); None = nothing to tell yet.
+    excluded = b.get("exclude_dbflags_ok")
+    if excluded is None:
+        return "wait", f"cell {CANARY_CELL} cannot tell yet whether exclude_dbflags drops LADD/PIA"
     problems = []
+    if excluded is not True:
+        problems.append("exclude_dbflags=12 does not drop LADD/PIA aircraft")
     age = b.get("data_age_s")
     if not isinstance(age, (int, float)) or age > MAX_DATA_AGE_S:
         problems.append(f"data age {age} s (max {MAX_DATA_AGE_S:g})")
