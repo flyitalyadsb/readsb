@@ -750,14 +750,14 @@ char *sprintAircraftObject(char *p, char *end, struct aircraft *a, int64_t now, 
                     a->latReliable, a->lonReliable, a->pos_nic_reliable, a->pos_rc_reliable,
                 (now < a->pos_reliable_valid.updated) ? 0 : ((now - a->pos_reliable_valid.updated) / 1000.0));
 #if defined(TRACKS_UUID)
-            {
+            if (!Modes.hideReceiverIds) { // flyitalyadsb: --hide-receiver-ids
                 char uuid[32]; // needs 18 chars and null byte
                 sprint_uuid1(a->lastPosReceiverId, uuid);
                 p = safe_snprintf(p, end, ",\"rId\":\"%s\"", uuid);
             }
 #endif
 #if defined(PRINT_UUIDS)
-            {
+            if (!Modes.hideReceiverIds) { // flyitalyadsb: --hide-receiver-ids
                 char uuid[32]; // needs 18 chars and null byte
                 p = safe_snprintf(p, end, ",\"recentReceiverIds\":[");
                 int64_t printNewer = now - 3 * SECONDS;
@@ -781,7 +781,9 @@ char *sprintAircraftObject(char *p, char *end, struct aircraft *a, int64_t now, 
                 p = safe_snprintf(p, end, ",\"r_dst\":%.3f,\"r_dir\":%.1f", a->receiver_distance / 1852.0, a->receiver_direction);
             }
         } else {
-            if (now < a->rr_seen + 2 * MINUTES) {
+            // flyitalyadsb: rr_lat/rr_lon is the estimated position of the receiver that hears
+            // the aircraft, left out with --hide-receiver-ids
+            if (now < a->rr_seen + 2 * MINUTES && !Modes.hideReceiverIds) {
                 p = safe_snprintf(p, end, ",\"rr_lat\":%.1f,\"rr_lon\":%.1f", a->rr_lat, a->rr_lon);
             }
             if (now < a->seenPosReliable + 14 * 24 * HOURS) {
@@ -1512,9 +1514,14 @@ static char *sprintTracePoint(char *p, char *end, struct state *state, struct st
         p = safe_snprintf(p, end, ",null");
 
 #if defined(TRACKS_UUID)
-    char uuid[32]; // needs 8 chars and null byte
-    sprint_uuid1_partial(state->receiverId, uuid);
-    p = safe_snprintf(p, end, ",\"%s\"", uuid);
+    if (Modes.hideReceiverIds) {
+        // flyitalyadsb: --hide-receiver-ids, the same array length for the trace readers
+        p = safe_snprintf(p, end, ",null");
+    } else {
+        char uuid[32]; // needs 8 chars and null byte
+        sprint_uuid1_partial(state->receiverId, uuid);
+        p = safe_snprintf(p, end, ",\"%s\"", uuid);
+    }
 #endif
 
     p = safe_snprintf(p, end, "],");
@@ -1982,6 +1989,10 @@ struct char_buffer generateReceiverJson() {
     // flyitalyadsb: --api-exclude-dbflags, only when set (receiver.json is otherwise unchanged)
     if (Modes.apiExcludeDbFlags) {
         p = safe_snprintf(p, end, ", \"apiExcludeDbFlags\": %u", (unsigned) Modes.apiExcludeDbFlags);
+    }
+    // flyitalyadsb: --hide-receiver-ids, only when set
+    if (Modes.hideReceiverIds) {
+        p = safe_snprintf(p, end, ", \"hideReceiverIds\": true");
     }
 
     p = safe_snprintf(p, end, ", \"binCraft\": true");

@@ -2121,6 +2121,11 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
                 Modes.apiExcludeDbFlags = (uint32_t) bits;
             }
             break;
+        case OptHideReceiverIds:
+            // flyitalyadsb: the receiver identity stays inside (ingest, MLAT, receivers.json),
+            // never in what the API, the json files, the globe tiles or the traces give out.
+            Modes.hideReceiverIds = 1;
+            break;
         case OptNetSbsInPorts:
             sfree(Modes.net_input_sbs_ports);
             Modes.net_input_sbs_ports = strdup(arg);

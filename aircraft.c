@@ -405,7 +405,8 @@ void toBinCraft(struct aircraft *a, struct binCraft *new, int64_t now) {
     //fprintf(stderr, "%0.1f %u\n", getSignal(a), new->signal);
 
 #if defined(TRACKS_UUID)
-    new->receiverId = (uint32_t) (a->receiverId >> 32);
+    // flyitalyadsb: --hide-receiver-ids writes 0, the layout stays (tar1090 parses it as before)
+    new->receiverId = Modes.hideReceiverIds ? 0 : (uint32_t) (a->receiverId >> 32);
 #endif
 
     if (Modes.netReceiverId) {

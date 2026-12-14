@@ -1503,6 +1503,9 @@ static struct char_buffer parseFetch(struct apiCon *con, struct char_buffer *req
                 strncpy(options->callsign_prefix, value, memberSize(struct binCraft, callsign));
 
             } else if (byteMatchStrict(option, "filter_uuid")) {
+                if (Modes.hideReceiverIds) {
+                    return invalid; // flyitalyadsb: --hide-receiver-ids, no query by receiver either
+                }
                 options->filter_uuid = parseHalfUUID(value);
                 /*
                 char uuid[32];

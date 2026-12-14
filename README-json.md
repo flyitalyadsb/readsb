@@ -118,6 +118,7 @@ The keys are:
    * lastPosition: {lat, lon, nic, rc, seen_pos} when the regular lat and lon are older than 60 seconds they are no longer considered valid, this will provide the last position and show the age for the last position. aircraft will only be in the aircraft json if a messages has been received in the last 60 seconds, longer for the jaero input, see readsb --help.
 
   * rr_lat, rr_lon: If no ADS-B or MLAT position available, a rough estimated position for the aircraft based on the receiver’s estimated coordinates. (If used with multiple receivers / as an aggregation server with --net-ingest --net-receiver-id)
+  * (flyitalyadsb) with `--hide-receiver-ids`: no `rId`, `recentReceiverIds`, `rr_lat` or `rr_lon` in aircraft.json and the API's JSON, the receiver id of binCraft (aircraft, globe tiles, API) is 0 with the same layout, the receiver id of each trace point is `null` (same array length), `&filter_uuid` is answered with 400, and receiver.json has `"hideReceiverIds": true`. `receiverCount` (a count), ingest, MLAT, receivers.json and clients.json are unchanged.
 
 ## --net-api-port query formats
 

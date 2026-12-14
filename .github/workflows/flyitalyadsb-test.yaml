@@ -48,3 +48,22 @@ jobs:
           make -C "$RUNNER_TEMP/base" -j"$(nproc)"
           make -C "$RUNNER_TEMP/head" -j"$(nproc)"
           python3 flyitalyadsb/test-replay.py "$RUNNER_TEMP/head/readsb" --base "$RUNNER_TEMP/base/readsb"
+      # --hide-receiver-ids, on the build the image uses (Dockerfile: PRINT_UUIDS=yes TRACKS_UUID=yes),
+      # fed with Beast receiver ids. On a PR also: without the option, that build's outputs are
+      # byte-identical to its base's.
+      - name: replay (--hide-receiver-ids, UUID build)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/uuid-head"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/uuid-head"
+          make -C "$RUNNER_TEMP/uuid-head" -j"$(nproc)" PRINT_UUIDS=yes TRACKS_UUID=yes
+          if [ -n "$BASE_SHA" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            mkdir -p "$RUNNER_TEMP/uuid-base"
+            git archive "$BASE_SHA" | tar -x -C "$RUNNER_TEMP/uuid-base"
+            make -C "$RUNNER_TEMP/uuid-base" -j"$(nproc)" PRINT_UUIDS=yes TRACKS_UUID=yes
+            python3 flyitalyadsb/test-receiver-ids.py "$RUNNER_TEMP/uuid-head/readsb" --base "$RUNNER_TEMP/uuid-base/readsb"
+          else
+            python3 flyitalyadsb/test-receiver-ids.py "$RUNNER_TEMP/uuid-head/readsb"
+          fi
