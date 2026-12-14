@@ -2250,7 +2250,26 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
         }
     }
 
-    if (mm->baro_alt_valid &&
+    // flyitalyadsb: --sbs-in-zero-alt-ground. Some SBS inputs never set the ground flag (field 22):
+    // for an aircraft on the ground they send altitude 0, and keep repeating the last airborne
+    // speed, track and vertical rate while it taxis or is parked. With the option, a line of an SBS
+    // input (sbs_in: not MLAT, PRIO or Jaero) with altitude exactly 0 and no ground flag counts as on
+    // the ground: the 0 is not taken as an altitude, the ground state is set further down as if the
+    // flag were there (by the usual rules, so a better source's state of the last 2 minutes wins),
+    // and sbsOnGround refuses its speed, track and vertical rate. A line without the flag and with
+    // another altitude ends a ground state that SBS set. mm itself is left as received, so an SBS
+    // output forwards the line unchanged.
+    int sbsZeroAlt = 0;
+    int sbsAltNoFlag = 0;
+    if (Modes.sbsInZeroAltGround && mm->source == SOURCE_SBS && mm->sbs_in
+            && mm->baro_alt_valid && mm->airground == AG_INVALID) {
+        if (mm->baro_alt == 0)
+            sbsZeroAlt = 1;
+        else
+            sbsAltNoFlag = 1;
+    }
+
+    if (mm->baro_alt_valid && !sbsZeroAlt &&
             (mm->source >= a->baro_alt_valid.source
              || Modes.debug_bogus
              || (trackDataAge(now, &a->baro_alt_valid) > 10 * SECONDS
@@ -2349,6 +2368,7 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
     // altitude, callsign and the ground state itself are still taken from SBS as before.
     int sbsOnGround = (mm->source == SOURCE_SBS
             && (mm->airground == AG_GROUND
+                || sbsZeroAlt // --sbs-in-zero-alt-ground, the line itself (see above)
                 || (trackDataValid(&a->airground_valid) && a->airground == AG_GROUND)));
 
     if (mm->heading_valid) {
@@ -2419,12 +2439,26 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
         calc_temp(a, now);
     }
 
-    if (mm->baro_rate_valid && accept_data(&a->baro_rate_valid, mm->source, mm, a, REDUCE_OFTEN)) {
+    // flyitalyadsb: with --sbs-in-zero-alt-ground no vertical rate from SBS on the ground either,
+    // like speed and track: what those inputs send there is the last airborne one, repeated.
+    if (mm->baro_rate_valid && !(Modes.sbsInZeroAltGround && sbsOnGround)
+            && accept_data(&a->baro_rate_valid, mm->source, mm, a, REDUCE_OFTEN)) {
         a->baro_rate = mm->baro_rate;
     }
 
     if (mm->geom_rate_valid && accept_data(&a->geom_rate_valid, mm->source, mm, a, REDUCE_OFTEN)) {
         a->geom_rate = mm->geom_rate;
+    }
+
+    // flyitalyadsb: --sbs-in-zero-alt-ground (see sbsZeroAlt above). The line with altitude 0 goes
+    // through the ground state rules below as if its ground flag were set; mm->airground is put back
+    // after them. A line without the flag and with another altitude ends a ground state that SBS set,
+    // as if it had expired (taking off, or no longer 0 ft); one from a better source is kept.
+    airground_t lineAirground = mm->airground;
+    if (sbsZeroAlt) {
+        mm->airground = AG_GROUND;
+    } else if (sbsAltNoFlag && a->airground == AG_GROUND && a->airground_valid.source == SOURCE_SBS) {
+        a->airground_valid.source = SOURCE_INVALID;
     }
 
     if (
@@ -2469,6 +2503,7 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
             }
         }
     }
+    mm->airground = lineAirground; // flyitalyadsb: --sbs-in-zero-alt-ground, the line as received
 
     if (mm->callsign_valid && accept_data(&a->callsign_valid, mm->source, mm, a, REDUCE_RARE)) {
         memcpy(a->callsign, mm->callsign, sizeof (a->callsign));

@@ -997,6 +997,7 @@ struct _Modes
     uint32_t apiExcludeDbFlags; // flyitalyadsb: --api-exclude-dbflags, ORed into every API request
     int8_t hideReceiverIds; // flyitalyadsb: --hide-receiver-ids, no receiver identity in what is served
     int8_t globeHistoryReceiverIds; // flyitalyadsb: --globe-history-receiver-ids, kept in --write-globe-history traces
+    int8_t sbsInZeroAltGround; // flyitalyadsb: --sbs-in-zero-alt-ground, SBS input altitude 0 without ground flag = on the ground
 };
 
 extern struct _Modes Modes;
@@ -1371,6 +1372,7 @@ enum {
     OptApiExcludeDbFlags,
     OptHideReceiverIds,
     OptGlobeHistoryReceiverIds,
+    OptSbsInZeroAltGround,
     OptNetRoSize,
     OptNetRoInterval,
     OptNetRoIntervalBeastReduce,

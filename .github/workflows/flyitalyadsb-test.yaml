@@ -48,6 +48,17 @@ jobs:
           make -C "$RUNNER_TEMP/base" -j"$(nproc)"
           make -C "$RUNNER_TEMP/head" -j"$(nproc)"
           python3 flyitalyadsb/test-replay.py "$RUNNER_TEMP/head/readsb" --base "$RUNNER_TEMP/base/readsb"
+      # --sbs-in-zero-alt-ground: an SBS input that sends altitude 0 and no ground flag for aircraft
+      # on the ground, on a replayed Beast stream plus SBS and MLAT SBS inputs. On a PR also: without
+      # the option, every output and the SBS output are byte-identical to the base's (the builds of
+      # the step above, same version string).
+      - name: replay (--sbs-in-zero-alt-ground)
+        run: |
+          if [ -x "$RUNNER_TEMP/head/readsb" ] && [ -x "$RUNNER_TEMP/base/readsb" ]; then
+            python3 flyitalyadsb/test-sbs-zero-alt-ground.py "$RUNNER_TEMP/head/readsb" --base "$RUNNER_TEMP/base/readsb"
+          else
+            python3 flyitalyadsb/test-sbs-zero-alt-ground.py ./readsb
+          fi
       # --hide-receiver-ids, on the build the image uses (Dockerfile: PRINT_UUIDS=yes TRACKS_UUID=yes),
       # fed with Beast receiver ids. On a PR also: without the option, that build's outputs are
       # byte-identical to its base's.
