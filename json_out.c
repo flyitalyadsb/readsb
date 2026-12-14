@@ -1523,6 +1523,8 @@ static char *sprintTracePoint(char *p, char *end, struct state *state, struct st
         sprint_uuid1_partial(state->receiverId, uuid);
         p = safe_snprintf(p, end, ",\"%s\"", uuid);
     }
+#else
+    MODES_NOTUSED(perm); // no receiver id in the traces of a build without TRACKS_UUID
 #endif
 
     p = safe_snprintf(p, end, "],");
