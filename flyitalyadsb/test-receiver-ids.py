@@ -52,8 +52,11 @@ def with_receivers(frames):
     return out
 
 
+_REPLAY_QUERIES = R.queries
+
+
 def queries(cp):
-    q = {k: v for k, v in R.queries(cp).items() if "+x" not in k and not k.startswith("bad[")}
+    q = {k: v for k, v in _REPLAY_QUERIES(cp).items() if "+x" not in k and not k.startswith("bad[")}
     q["filter_uuid"] = "?all&filter_uuid=11112222-3333-4444"
     return q
 
