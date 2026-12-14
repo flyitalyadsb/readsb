@@ -119,6 +119,7 @@ The keys are:
 
   * rr_lat, rr_lon: If no ADS-B or MLAT position available, a rough estimated position for the aircraft based on the receiver’s estimated coordinates. (If used with multiple receivers / as an aggregation server with --net-ingest --net-receiver-id)
   * (flyitalyadsb) with `--hide-receiver-ids`: no `rId`, `recentReceiverIds`, `rr_lat` or `rr_lon` in aircraft.json and the API's JSON, the receiver id of binCraft (aircraft, globe tiles, API) is 0 with the same layout, the receiver id of each trace point is `null` (same array length), `&filter_uuid` is answered with 400, and receiver.json has `"hideReceiverIds": true`. `receiverCount` (a count), ingest, MLAT, receivers.json and clients.json are unchanged.
+  * (flyitalyadsb) with `--hide-receiver-ids --globe-history-receiver-ids`: the same, except that the traces written to `--write-globe-history` keep the receiver id of each point (for jobs that read those files directly). Everything readsb serves stays without it, the json traces (`traces/`) included; whatever serves the `--write-globe-history` files must remove it.
 
 ## --net-api-port query formats
 

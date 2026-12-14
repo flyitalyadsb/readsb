@@ -1418,7 +1418,8 @@ struct char_buffer generateAircraftJson(int64_t onlyRecent){
     return cb;
 }
 
-static char *sprintTracePoint(char *p, char *end, struct state *state, struct state_all *state_all, int64_t referenceTs, int64_t now, struct aircraft *a) {
+// flyitalyadsb: perm = the point goes into a --write-globe-history trace (WPERM), see --globe-history-receiver-ids
+static char *sprintTracePoint(char *p, char *end, struct state *state, struct state_all *state_all, int64_t referenceTs, int64_t now, struct aircraft *a, int perm) {
     int baro_alt = state->baro_alt / _alt_factor;
     int baro_rate = state->baro_rate / _rate_factor;
 
@@ -1514,7 +1515,7 @@ static char *sprintTracePoint(char *p, char *end, struct state *state, struct st
         p = safe_snprintf(p, end, ",null");
 
 #if defined(TRACKS_UUID)
-    if (Modes.hideReceiverIds) {
+    if (Modes.hideReceiverIds && !(perm && Modes.globeHistoryReceiverIds)) {
         // flyitalyadsb: --hide-receiver-ids, the same array length for the trace readers
         p = safe_snprintf(p, end, ",null");
     } else {
@@ -1721,7 +1722,7 @@ static void checkTraceCache(struct aircraft *a, traceBuffer tb, int64_t now) {
         }
 
         char *stringStart = p;
-        p = sprintTracePoint(p, end, state, state_all, cache->referenceTs, now, a);
+        p = sprintTracePoint(p, end, state, state_all, cache->referenceTs, now, a, 0); // the cache: recent traces only
         if (p + 1 >= end) {
             fprintf(stderr, "traceCache full, not an issue but fix it! p + 1 - end: %lld json_max: %lld p - cache-json: %lld\n",
                     (long long) (p + 1 - end), (long long) cache->json_max, (long long) (p - cache->json));
@@ -1880,7 +1881,7 @@ struct char_buffer generateTraceJson(struct aircraft *a, traceBuffer tb, int typ
                 if (perm && state->timestamp < referenceTs) {
                     fprintf(stderr, "%06x somehow included data from previous day in persistent trace\n", a->addr);
                 }
-                p = sprintTracePoint(p, bufEnd, state, state_all, referenceTs, now, a);
+                p = sprintTracePoint(p, bufEnd, state, state_all, referenceTs, now, a, perm);
             }
             if (useLast) {
                 for (int k = 0; k < Modes.traceLastMax; k++) {
@@ -1896,7 +1897,7 @@ struct char_buffer generateTraceJson(struct aircraft *a, traceBuffer tb, int typ
                         break;
                     }
                     struct state_all *state_all = getStateAll(a->traceLast, i);
-                    p = sprintTracePoint(p, bufEnd, state, state_all, referenceTs, now, a);
+                    p = sprintTracePoint(p, bufEnd, state, state_all, referenceTs, now, a, perm);
                 }
             }
         }

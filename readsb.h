@@ -996,6 +996,7 @@ struct _Modes
     int64_t apiShutdownDelay;
     uint32_t apiExcludeDbFlags; // flyitalyadsb: --api-exclude-dbflags, ORed into every API request
     int8_t hideReceiverIds; // flyitalyadsb: --hide-receiver-ids, no receiver identity in what is served
+    int8_t globeHistoryReceiverIds; // flyitalyadsb: --globe-history-receiver-ids, kept in --write-globe-history traces
 };
 
 extern struct _Modes Modes;
@@ -1369,6 +1370,7 @@ enum {
     OptTrackExpire,
     OptApiExcludeDbFlags,
     OptHideReceiverIds,
+    OptGlobeHistoryReceiverIds,
     OptNetRoSize,
     OptNetRoInterval,
     OptNetRoIntervalBeastReduce,
