@@ -2131,6 +2131,11 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
             // the receiver id of each point for internal jobs; served traces stay without it.
             Modes.globeHistoryReceiverIds = 1;
             break;
+        case OptSbsInZeroAltGround:
+            // flyitalyadsb: an SBS input line (sbs_in, not MLAT/PRIO/JAERO) with altitude exactly 0
+            // and no ground flag counts as on the ground (track.c, trackUpdateFromMessage).
+            Modes.sbsInZeroAltGround = 1;
+            break;
         case OptNetSbsInPorts:
             sfree(Modes.net_input_sbs_ports);
             Modes.net_input_sbs_ports = strdup(arg);
