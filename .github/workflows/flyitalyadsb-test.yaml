@@ -59,6 +59,17 @@ jobs:
           else
             python3 flyitalyadsb/test-sbs-zero-alt-ground.py ./readsb
           fi
+      # --sbs-in-ignore-repeated-pos: an SBS input that keeps sending the last position of an aircraft
+      # it has lost, next to moving, ground, 0 ft, ADS-B, MLAT and twice-delivered aircraft, alone and
+      # with --sbs-in-zero-alt-ground. On a PR also: without the option, every output and the SBS
+      # output are byte-identical to the base's (the builds of the replay step above).
+      - name: replay (--sbs-in-ignore-repeated-pos)
+        run: |
+          if [ -x "$RUNNER_TEMP/head/readsb" ] && [ -x "$RUNNER_TEMP/base/readsb" ]; then
+            python3 flyitalyadsb/test-sbs-repeated-pos.py "$RUNNER_TEMP/head/readsb" --base "$RUNNER_TEMP/base/readsb"
+          else
+            python3 flyitalyadsb/test-sbs-repeated-pos.py ./readsb
+          fi
       # --hide-receiver-ids, on the build the image uses (Dockerfile: PRINT_UUIDS=yes TRACKS_UUID=yes),
       # fed with Beast receiver ids. On a PR also: without the option, that build's outputs are
       # byte-identical to its base's.

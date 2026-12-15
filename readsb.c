@@ -2136,6 +2136,11 @@ static error_t parse_opt(int key, char *arg, struct argp_state *state) {
             // and no ground flag counts as on the ground (track.c, trackUpdateFromMessage).
             Modes.sbsInZeroAltGround = 1;
             break;
+        case OptSbsInIgnoreRepeatedPos:
+            // flyitalyadsb: an SBS input line (sbs_in, not MLAT/PRIO/JAERO) that repeats the position held
+            // from SBS for an airborne, moving aircraft is not a new position (track.c, sbsRepeatedPosition).
+            Modes.sbsInIgnoreRepeatedPos = 1;
+            break;
         case OptNetSbsInPorts:
             sfree(Modes.net_input_sbs_ports);
             Modes.net_input_sbs_ports = strdup(arg);

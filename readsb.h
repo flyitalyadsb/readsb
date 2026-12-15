@@ -998,6 +998,7 @@ struct _Modes
     int8_t hideReceiverIds; // flyitalyadsb: --hide-receiver-ids, no receiver identity in what is served
     int8_t globeHistoryReceiverIds; // flyitalyadsb: --globe-history-receiver-ids, kept in --write-globe-history traces
     int8_t sbsInZeroAltGround; // flyitalyadsb: --sbs-in-zero-alt-ground, SBS input altitude 0 without ground flag = on the ground
+    int8_t sbsInIgnoreRepeatedPos; // flyitalyadsb: --sbs-in-ignore-repeated-pos, an SBS input's repeated airborne position is not new
 };
 
 extern struct _Modes Modes;
@@ -1373,6 +1374,7 @@ enum {
     OptHideReceiverIds,
     OptGlobeHistoryReceiverIds,
     OptSbsInZeroAltGround,
+    OptSbsInIgnoreRepeatedPos,
     OptNetRoSize,
     OptNetRoInterval,
     OptNetRoIntervalBeastReduce,
