@@ -1989,6 +1989,36 @@ static int accept_cpr(struct aircraft *a, struct modesMessage *mm) {
     return 0;
 }
 
+// flyitalyadsb: --sbs-in-ignore-repeated-pos. Some SBS inputs keep sending the last known position
+// of an aircraft they have lost, with fresh timestamps, for hours. readsb took every repeat as a new
+// position: seen_pos stayed low, the trace got the point again, and the aircraft was served where it
+// no longer is. With the option, a line of an SBS input (sbs_in: not MLAT, PRIO or Jaero) whose
+// position is exactly the one we hold, when that one came from an SBS input too, is not a new
+// position while the aircraft is airborne and moving:
+//  - ground speed (any source) above 50 kt: faster than taxiing, hovering or a balloon, and at that
+//    speed a real new position is at least 25 m from the last one a second later, more than the
+//    4-6 decimals SBS inputs send can hide;
+//  - not on the ground: not by the line's flag, the ground state held before or after this line,
+//    nor by --sbs-in-zero-alt-ground (sbsOnGround), and no altitude of exactly 0 on the line or held
+//    (what inputs without a ground flag send on the ground, also without that option);
+//  - not a repeat within 2 s: duplicate_check already discards that one (first delivery counts),
+//    as before.
+// Nothing is accepted from the position then: position_valid, pos_reliable, seen_pos and the trace are
+// left as they are, so the position ages and expires after --track-expire like any other. The line's
+// other fields go through as before, and mm is not changed (an SBS output forwards the line as is).
+static int sbsRepeatedPosition(struct aircraft *a, struct modesMessage *mm, int64_t now, int sbsOnGround) {
+    return (Modes.sbsInIgnoreRepeatedPos
+            && mm->source == SOURCE_SBS && mm->sbs_in
+            && a->position_valid.last_source == SOURCE_SBS
+            && mm->decoded_lat == a->lat && mm->decoded_lon == a->lon
+            && trackDataValid(&a->gs_valid) && a->gs > 50
+            && !sbsOnGround
+            && !(trackDataValid(&a->airground_valid) && a->airground == AG_GROUND)
+            && !(mm->baro_alt_valid && mm->baro_alt == 0)
+            && !(trackDataValid(&a->baro_alt_valid) && a->baro_alt == 0)
+            && !duplicate_check(now, a, mm->decoded_lat, mm->decoded_lon, mm));
+}
+
 //
 //=========================================================================
 //
@@ -2759,6 +2789,10 @@ struct aircraft *trackUpdateFromMessage(struct modesMessage *mm) {
             // don't use less accurate MLAT positions unless some time has elapsed
             // only works with SBS input MLAT data coming from some versions of mlat-server
             //fprintf(stderr, "%06x: kasdhflkdshf\n", a->addr);
+        } else if (sbsRepeatedPosition(a, mm, now, sbsOnGround)) {
+            // flyitalyadsb: --sbs-in-ignore-repeated-pos, the position we hold sent again for an
+            // airborne, moving aircraft: not a new position (see sbsRepeatedPosition)
+            mm->pos_ignore = 1;
         } else {
             if (mm->source == SOURCE_MLAT && accept_data(&a->mlat_pos_valid, mm->source, mm, a, REDUCE_OFTEN)) {
                 if (0 && greatcircle(a->mlat_lat, a->mlat_lon, mm->decoded_lat, mm->decoded_lon, 1) > 5000) {
