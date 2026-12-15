@@ -43,9 +43,12 @@ Checks:
   both      a40004 and a40005 (0 ft, same position, stale gs 140): "ground" with their position,
             seen_pos < 3.5 at 50, 120 and 200 s: no ageing, no flapping.
   on/off, both/zero  every other aircraft has the same record with and without the option
-            (a40004/a40005 included); the lines forwarded on --net-sbs-port are the same (the
-            current-time fields 9 and 10 aside).
-  --base    every output of "off" is byte-identical to the base binary's, and so is the SBS output.
+            (a40004/a40005 included); the lines forwarded on --net-sbs-port are the same, aircraft
+            by aircraft (the current-time fields 9 and 10 aside; lines of different inputs can
+            interleave differently from run to run).
+  --base    every output of "off" is byte-identical to the base binary's (in binCraft, the two header
+            statistics readsb refreshes on the wall clock aside: aircraft with a position, message
+            rate), and so is the SBS output, aircraft by aircraft.
 Stdlib only.
 """
 import argparse
@@ -329,6 +332,66 @@ def without_pos(rec):
     return {k: v for k, v in rec.items() if k not in POS_KEYS}
 
 
+# binCraft header (api.c): two global statistics that readsb refreshes on the wall clock, so their
+# value at a checkpoint depends on how the stream was paced, not on its content: aircraft with a
+# position (offset 12) and the message rate (offset 44). Left out of the comparisons.
+WALL_CLOCK_HEADER = ((12, 16), (44, 48))
+
+
+def same_output(name, a, b, label):
+    """check() that two answers are the same, binCraft without WALL_CLOCK_HEADER; says what differs."""
+    a, b = R.norm(a), R.norm(b)
+    if name != "bincraft" or len(a) < 52 or len(b) < 52:
+        if a != b:
+            i = next((j for j in range(min(len(a), len(b))) if a[j] != b[j]), min(len(a), len(b)))
+            check(False, "%s differs at byte %d of %d / %d:\n  %r\n  %r" % (label, i, len(a), len(b), a[max(0, i - 80):i + 80],
+                                                                       b[max(0, i - 80):i + 80]))
+        return
+    size = struct.unpack_from("<I", a, 8)[0]
+    ha, hb = bytearray(a[:size]), bytearray(b[:size])
+    noted = []
+    for lo, hi in WALL_CLOCK_HEADER:
+        if ha[lo:hi] != hb[lo:hi]:
+            noted.append("offset %d: %d / %d" % (lo, struct.unpack_from("<I", ha, lo)[0], struct.unpack_from("<I", hb, lo)[0]))
+        ha[lo:hi] = hb[lo:hi] = b"\0" * (hi - lo)
+    if noted:
+        print("note: %s, binCraft header statistics differ (wall clock, not compared): %s" % (label, ", ".join(noted)))
+    check(ha == hb, "%s: binCraft header differs: %s" % (label, [(j, ha[j], hb[j]) for j in range(len(ha)) if ha[j] != hb[j]]))
+    ra = {struct.unpack_from("<I", a, o)[0]: a[o:o + size] for o in range(size, len(a), size)}
+    rb = {struct.unpack_from("<I", b, o)[0]: b[o:o + size] for o in range(size, len(b), size)}
+    check(set(ra) == set(rb), "%s: binCraft aircraft %s / %s" % (label, ["%x" % h for h in ra], ["%x" % h for h in rb]))
+    if set(ra) == set(rb) and list(ra) != list(rb):
+        print("note: %s, binCraft records in another order (the order aircraft were first heard across inputs)" % label)
+    for h in ra:
+        if h in rb and ra[h] != rb[h]:
+            check(False, "%s: binCraft record %x differs at %s" % (label, h, [(j, ra[h][j], rb[h][j]) for j in range(size)
+                                                                         if ra[h][j] != rb[h][j]]))
+
+
+def per_aircraft(lines):
+    """The forwarded lines by aircraft, each in its order: lines of different inputs and aircraft can
+    interleave differently from run to run, those of one aircraft come from one input, in order."""
+    out = {}
+    for line in lines:
+        out.setdefault(line.split(b",")[4], []).append(line)
+    return out
+
+
+def same_fwd(a, b, label):
+    pa, pb = per_aircraft(a), per_aircraft(b)
+    if pa == pb and len(a) > 1000:
+        return
+    diff = sorted(h for h in set(pa) | set(pb) if pa.get(h) != pb.get(h))
+    detail = ""
+    if diff:
+        la, lb = pa.get(diff[0], []), pb.get(diff[0], [])
+        i = next((j for j in range(min(len(la), len(lb))) if la[j] != lb[j]), min(len(la), len(lb)))
+        detail = "; %s: %d / %d lines, first difference at %d:\n  %r\n  %r" % (
+            diff[0].decode(), len(la), len(lb), i, la[i] if i < len(la) else None, lb[i] if i < len(lb) else None)
+    check(False, "%s: SBS output, %d / %d lines, aircraft differing %s%s" % (label, len(a), len(b),
+                                                                            [h.decode() for h in diff], detail))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("binary")
@@ -418,9 +481,7 @@ def main():
                     for h in UNCHANGED + ("a40004", "a40005"):
                         check(h in a_run and a_run.get(h) == a_ref.get(h),
                               "%ss %s %s differs, %s vs %s:\n  %s\n  %s" % (cp, src, h, run, ref, a_run.get(h), a_ref.get(h)))
-            check(len(fwd[run]) > 1000 and fwd[run] == fwd[ref],
-                  "SBS output: %d lines %s, %d %s, %s" % (len(fwd[run]), run, len(fwd[ref]), ref,
-                                                         "same" if fwd[run] == fwd[ref] else "different"))
+            same_fwd(fwd[run], fwd[ref], "%s vs %s" % (run, ref))
         for cp in CHECKPOINTS:
             a = by_hex(snap["on"][cp]["all"][2])
             mv, st, sl = a.get("a40002", {}), a.get("a40003", {}), a.get("a40011", {})
@@ -444,10 +505,12 @@ def main():
             for cp in CHECKPOINTS:
                 for name, (st, hd, body) in snap["off"][cp].items():
                     sb, hb, bb = b_snaps[cp][name]
-                    check(st == sb and hd == hb and R.norm(body) == R.norm(bb), "base vs off: %ss %s differs" % (cp, name))
+                    check(st == sb and hd == hb, "base vs off: %ss %s: status/headers differ" % (cp, name))
+                    same_output(name, body, bb, "base vs off: %ss %s" % (cp, name))
                     n += 1
-            check(b_fwd == fwd["off"], "base vs off: SBS output differs (%d / %d lines)" % (len(b_fwd), len(fwd["off"])))
-            print("base vs this binary without the option: %d outputs at %d checkpoints and the SBS output, %s"
+            same_fwd(fwd["off"], b_fwd, "off vs base")
+            print("base vs this binary without the option: %d outputs at %d checkpoints and the SBS output"
+                  " (by aircraft), %s"
                   % (n, len(CHECKPOINTS), "all identical" if len(FAILS) == before else "DIFFERENCES"))
 
         if args.keep:
