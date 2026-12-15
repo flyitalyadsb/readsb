@@ -15,9 +15,9 @@ BUILT = NOW - 30 * 3600  # the canary image, built before B restarted on it
 COMMIT = "ebc1bc589f5a6e97bfa8267d1fb2f951f4df086b"
 
 
-def cell(commit="ebc1bc5", hours=21, aircraft=13000, mps=160000.0, age=1.0):
+def cell(commit="ebc1bc5", hours=21, aircraft=13000, mps=160000.0, age=1.0, excluded=True):
     return {"readsb_commit": commit, "readsb_started": NOW - hours * 3600,
-            "aircraft": aircraft, "messages_per_s": mps, "data_age_s": age}
+            "aircraft": aircraft, "messages_per_s": mps, "data_age_s": age, "exclude_dbflags_ok": excluded}
 
 
 class Decide(unittest.TestCase):
@@ -38,6 +38,19 @@ class Decide(unittest.TestCase):
         for b in (cell(aircraft=9000), cell(mps=100000.0), cell(age=400.0), cell(age=None)):
             verdict, reason = promote.decide(COMMIT, {"a": cell(), "b": b}, NOW, BUILT)
             self.assertEqual(verdict, "fail", reason)
+
+    def test_a_canary_that_does_not_drop_ladd_pia_with_exclude_dbflags_is_never_promoted(self):
+        # exclude_dbflags=12 must drop LADD/PIA aircraft: false fails, unknown waits.
+        verdict, reason = promote.decide(COMMIT, {"a": cell(), "b": cell(excluded=False)}, NOW, BUILT)
+        self.assertEqual(verdict, "fail", reason)
+        self.assertIn("exclude_dbflags", reason)
+        for unknown in (None, "maybe"):
+            b = cell(excluded=unknown) if unknown is not None else {k: v for k, v in cell().items()
+                                                                     if k != "exclude_dbflags_ok"}
+            verdict, _ = promote.decide(COMMIT, {"a": cell(), "b": b}, NOW, BUILT)
+            self.assertEqual(verdict, "wait" if unknown is None else "fail", unknown)
+        # Cell A's own value does not matter: only the canary is judged.
+        self.assertEqual(promote.decide(COMMIT, {"a": cell(excluded=None), "b": cell()}, NOW, BUILT)[0], "promote")
 
     def test_a_rebuild_of_the_same_commit_waits_until_b_restarted_on_it(self):
         # Weekly rebuild: same commit, new image. B still on the old image
