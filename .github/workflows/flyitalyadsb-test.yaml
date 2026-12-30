@@ -44,6 +44,7 @@ jobs:
           git fetch --no-tags --depth=1 origin "$BASE_SHA"
           mkdir -p "$RUNNER_TEMP/base" "$RUNNER_TEMP/head"
           git archive "$BASE_SHA" | tar -x -C "$RUNNER_TEMP/base"
+          cp version "$RUNNER_TEMP/base/version"  # a PR that merges an upstream release changes it
           git archive HEAD | tar -x -C "$RUNNER_TEMP/head"
           make -C "$RUNNER_TEMP/base" -j"$(nproc)"
           make -C "$RUNNER_TEMP/head" -j"$(nproc)"
@@ -88,6 +89,7 @@ jobs:
             git fetch --no-tags --depth=1 origin "$BASE_SHA"
             mkdir -p "$RUNNER_TEMP/uuid-base"
             git archive "$BASE_SHA" | tar -x -C "$RUNNER_TEMP/uuid-base"
+            cp version "$RUNNER_TEMP/uuid-base/version"
             make -C "$RUNNER_TEMP/uuid-base" -j"$(nproc)" PRINT_UUIDS=yes TRACKS_UUID=yes
             python3 flyitalyadsb/test-receiver-ids.py "$RUNNER_TEMP/uuid-head/readsb" --base "$RUNNER_TEMP/uuid-base/readsb"
           else
