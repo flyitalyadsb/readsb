@@ -70,6 +70,10 @@ jobs:
           else
             python3 flyitalyadsb/test-sbs-repeated-pos.py ./readsb
           fi
+      # --max-aircraft: no default limit with --write-globe-history, where the table keeps aircraft for
+      # months; upstream's 100000 elsewhere.
+      - name: default aircraft limit
+        run: python3 flyitalyadsb/test-max-aircraft.py ./readsb
       # --hide-receiver-ids, on the build the image uses (Dockerfile: PRINT_UUIDS=yes TRACKS_UUID=yes),
       # fed with Beast receiver ids. On a PR also: without the option, that build's outputs are
       # byte-identical to its base's.

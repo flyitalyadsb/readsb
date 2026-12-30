@@ -2773,7 +2773,9 @@ static void configAfterParse() {
 
     if (Modes.maxAircraft < 0) {
         // aggregators track the whole world, a single receiver only a few thousand aircraft
-        Modes.maxAircraft = Modes.netIngest ? 0 : 100000;
+        // flyitalyadsb: with --write-globe-history or --write-state the table can keep aircraft for
+        // months (removeStaleRange), above 100000 at all times: no limit by default there either
+        Modes.maxAircraft = (Modes.netIngest || Modes.globe_history_dir || Modes.state_parent_dir) ? 0 : 100000;
     }
 
     // check if we can use the user location as a reference
