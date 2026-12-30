@@ -703,6 +703,7 @@ struct _Modes
     int8_t apiBufferInitDone;
     int apiThreadCount;
     atomic_int apiWorkerCpuMicro;
+    atomic_int aircraftCount; // aircraft currently in the table
     atomic_uint apiRequestCounter;
     atomic_int recentTraceWrites;
     atomic_int fullTraceWrites;
@@ -784,6 +785,7 @@ struct _Modes
     int8_t netReceiverIdPrint;
     int8_t netReceiverIdJson;
     int8_t netIngest;
+    int32_t maxAircraft; // --max-aircraft, 0: no limit
     int8_t readProxy;
     int8_t enableClientsJson;
     int8_t forward_mlat; // forward beast mlat messages to beast output ports
@@ -1152,7 +1154,6 @@ struct modesMessage
     cpr_type_t cpr_type; // The encoding type used (surface, airborne, coarse TIS-B)
     uint32_t cpr_lat; // Non decoded latitude.
     uint32_t cpr_lon; // Non decoded longitude.
-    uint32_t cpr_nucp; // NUCp/NIC value implied by message type
 
     airground_t airground; // air/ground state
 
@@ -1328,6 +1329,7 @@ enum {
     OptJsonLocAcc,
     OptJsonGlobeIndex,
     OptAcHashBits,
+    OptMaxAircraft,
     OptJsonTraceInt,
     OptJsonTraceHistOnly,
     OptFullTraceDir,

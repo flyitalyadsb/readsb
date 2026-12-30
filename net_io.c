@@ -2857,6 +2857,7 @@ static int decodeAsterixRecord(struct client *c, unsigned char category, char *p
                 uint8_t ecat = *p++ & 0xFF;
                 switch (ecat) {
                     case 0:
+                    default: // reserved
                         tc = 0x0e;
                         ca = 0;
                         break;
@@ -2903,19 +2904,19 @@ static int decodeAsterixRecord(struct client *c, unsigned char category, char *p
                         break;
                     case 21:
                         tc = 2;
-                        ca = 3;
+                        ca = 2;
                         break;
                     case 22:
                         tc = 2;
-                        ca = 4;
+                        ca = 3;
                         break;
                     case 23:
                         tc = 2;
-                        ca = 5;
+                        ca = 4;
                         break;
                     case 24:
                         tc = 2;
-                        ca = 6;
+                        ca = 5;
                         break;
                 }
                 mm->category = ((0x0E - tc) << 4) | ca;
@@ -3147,7 +3148,7 @@ static void modesSendAsterixOutput(struct modesMessage *mm, struct net_writer *w
         if (mm->accuracy.nac_v_valid)
             bytes[p] += mm->accuracy.nac_v << 5;
         if (mm->cpr_decoded)
-            bytes[p] |= mm->cpr_nucp << 1;
+            bytes[p] |= (mm->decoded_nic & 0xf) << 1;
         if (mm->accuracy.nic_baro_valid)
             bytes[p + 1] |= mm->accuracy.nic_baro << 7;
         if (mm->accuracy.sil_type != SIL_INVALID)
@@ -3322,6 +3323,7 @@ static void modesSendAsterixOutput(struct modesMessage *mm, struct net_writer *w
             fspec[4] |= 1 << 6;
             int tc = 0x0e - ((mm->category & 0x1F0) >> 4);
             int ca = mm->category & 7;
+            uint8_t ecat = 0; // no information, also used for the reserved categories
             if (ca){
                 switch (tc) {
                     case 1:
@@ -3329,38 +3331,41 @@ static void modesSendAsterixOutput(struct modesMessage *mm, struct net_writer *w
                     case 2:
                         switch (ca){
                             case 1:
-                                bytes[p++] = 20;
+                                ecat = 20;
+                                break;
+                            case 2:
+                                ecat = 21;
                                 break;
                             case 3:
-                                bytes[p++] = 21;
+                                ecat = 22;
                                 break;
                             case 4:
+                                ecat = 23;
+                                break;
                             case 5:
-                            case 6:
-                            case 7:
-                                bytes[p++] = 22;
+                                ecat = 24;
                                 break;
                         }
                         break;
                     case 3:
                         switch (ca){
                             case 1:
-                                bytes[p++] = 11;
+                                ecat = 11;
                                 break;
                             case 2:
-                                bytes[p++] = 12;
+                                ecat = 12;
                                 break;
                             case 3:
-                                bytes[p++] = 16;
+                                ecat = 16;
                                 break;
                             case 4:
-                                bytes[p++] = 15;
+                                ecat = 15;
                                 break;
                             case 6:
-                                bytes[p++] = 13;
+                                ecat = 13;
                                 break;
                             case 7:
-                                bytes[p++] = 14;
+                                ecat = 14;
                                 break;
                         }
                         break;
@@ -3372,16 +3377,15 @@ static void modesSendAsterixOutput(struct modesMessage *mm, struct net_writer *w
                             case 4:
                             case 5:
                             case 6:
-                                bytes[p++] = ca;
+                                ecat = ca;
                                 break;
                             case 7:
-                                bytes[p++] = 10;
+                                ecat = 10;
                         }
                         break;
                 }
-            } else {
-                bytes[p++] = 0;
             }
+            bytes[p++] = ecat;
         }
         else if (!(a->category)){
             fspec[4] |= 1 << 6;
@@ -4168,8 +4172,15 @@ float ieee754_binary32_le_to_float(uint8_t *data) {
     return ldexp(sign * ((1 << 23) | raw_significand), raw_exponent - 127 - 23);
 }
 
-static void handle_radarcape_position(float lat, float lon, float alt) {
+static void handle_radarcape_position(struct client *c, float lat, float lon, float alt) {
     if (Modes.netIngest || Modes.netReceiverId) {
+        return;
+    }
+
+    // Anyone who can reach a Beast input port could otherwise set the receiver
+    // location. Only take it from a source readsb connects to itself
+    // (--net-connector, e.g. a Radarcape) or from the local serial device.
+    if (!c->con && !c->serial) {
         return;
     }
 
@@ -4651,7 +4662,7 @@ static int decodeBinMessage(struct client *c, char *p, int remote, int64_t now, 
         lon = ieee754_binary32_le_to_float(msg + 8);
         alt = ieee754_binary32_le_to_float(msg + 12);
 
-        handle_radarcape_position(lat, lon, alt);
+        handle_radarcape_position(c, lat, lon, alt);
         return 0;
     } else if (ch == 'H') {
         decodeHulcMessage(p);
@@ -5288,6 +5299,9 @@ static int decodeUatMessage(struct client *c, char *msg, int remote, int64_t now
         if (success) {
             struct aircraft *a = aircraftGet(mm->addr);
             if (!a) { // If it's a currently unknown aircraft....
+                if (aircraftTableFull()) {
+                    return 0;
+                }
                 a = aircraftCreate(mm->addr); // ., create a new record for it,
             }
             // ignore the first UAT message
@@ -5604,7 +5618,8 @@ static int readAscii(struct client *c, int64_t now, struct messageBuffer *mb) {
             fprintf(stderr, "%s from %s port %s: Bad format, at least one null byte in input data!\n", c->service->descr, c->host, c->port);
         }
     }
-    while (c->som < c->eod && (p = strstr(c->som, c->service->read_sep)) != NULL) { // end of first message if found
+    // with --decode-threads=2 the other thread can close this client while the handler waits for a lock
+    while (c->service && c->som < c->eod && (p = strstr(c->som, c->service->read_sep)) != NULL) { // end of first message if found
         *p = '\0'; // The handler expects null terminated strings
                    // remove \r for strings that still have it at the end
         if (p - 1 > c->som && *(p - 1) == '\r') {
@@ -5625,7 +5640,7 @@ static int readAscii(struct client *c, int64_t now, struct messageBuffer *mb) {
 
 static int readAsterix(struct client *c, int64_t now, struct messageBuffer *mb) {
 
-    while (c->som < c->eod) {
+    while (c->service && c->som < c->eod) {
         if (c->eod - c->som < 3) {
             // incomplete header, wait for more data
             break;
@@ -5679,7 +5694,7 @@ static int readPlanefinder(struct client *c, int64_t now, struct messageBuffer *
     char *end;
 
     // Scan the entire buffer, see if we can find one or more messages.
-    while (c->som < c->eod && ((p = memchr(c->som, DLE, c->eod - c->som)) != NULL)) {
+    while (c->service && c->som < c->eod && ((p = memchr(c->som, DLE, c->eod - c->som)) != NULL)) {
         end = NULL;
 
         // Make sure we didn't jump to a DLE that's in the middle of a message. TBD if we need this
