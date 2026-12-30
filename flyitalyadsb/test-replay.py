@@ -261,6 +261,29 @@ def free_port():
     return port
 
 
+def sync(beast, ms):
+    """Wait until readsb has read all that was sent on the Beast connection, with its clock at ms, and,
+    in the same round of reading or an earlier one, what was sent before on its other inputs.
+
+    For the tests that feed several inputs in turn: each has its own connection, and only the order in
+    which readsb reads them makes a run repeatable. readsb answers the command 1a 'W' 'O' at once with
+    a ping, 1a 'P' and the low 24 bits of its clock."""
+    beast.sendall(b"\x1aWO")
+    want = b"\x1aP" + struct.pack(">I", ms & 0xFFFFFF)[1:].replace(b"\x1a", b"\x1a\x1a")
+    got = b""
+    beast.settimeout(20)
+    while len(got) < len(want):
+        try:
+            c = beast.recv(len(want) - len(got))
+        except socket.timeout:
+            raise SystemExit("FAIL: readsb didn't answer on the Beast input within 20 s")
+        if not c:
+            raise SystemExit("FAIL: readsb closed the Beast input")
+        got += c
+    if got != want:
+        raise SystemExit("FAIL: readsb's clock is not at %d: answer %r, expected %r" % (ms, got, want))
+
+
 def record(binary, workdir, name, extra, frames, db):
     """Run binary on the stream; returns {cp: {name: (status, headers, body)}}."""
     d = os.path.join(workdir, name)
