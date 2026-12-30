@@ -240,14 +240,15 @@ def record(binary, workdir, name, extra, evs):
                     prev = ms
                 beast.sendall(chunk)
                 chunk = b""
-                time.sleep(0.02)
+                R.sync(beast, ms)
                 lines = {"sbs": b"", "mlat": b""}
                 while i < len(evs) and evs[i][0] == ms and evs[i][1] != "beast":
                     lines[evs[i][1]] += evs[i][2]
                     i += 1
-                mlat_in.sendall(lines["mlat"])
-                sbs_in.sendall(lines["sbs"])
-                time.sleep(0.02)
+                for conn, part in ((mlat_in, lines["mlat"]), (sbs_in, lines["sbs"])):
+                    if part:
+                        conn.sendall(part)
+                        R.sync(beast, ms)
             beast.sendall(chunk)
             time.sleep(2.5)  # stale removal (wall clock, every 1 s) runs at cp - GAP_MS
             prev = T0 + cp * 1000

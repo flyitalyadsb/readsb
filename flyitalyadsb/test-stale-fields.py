@@ -205,13 +205,13 @@ def record(binary, workdir, name, evs):
                     prev = ms
                 beast.sendall(chunk)
                 chunk = b""
-                time.sleep(0.02)
+                R.sync(beast, ms)
                 lines = b""
                 while i < len(evs) and evs[i][0] == ms and evs[i][1] == "sbs":
                     lines += evs[i][2]
                     i += 1
                 sbs_in.sendall(lines)
-                time.sleep(0.02)
+                R.sync(beast, ms)
             beast.sendall(chunk)
             time.sleep(2.5)  # stale removal (wall clock, every 1 s) runs at cp - GAP_MS
             prev = T0 + cp * 1000
